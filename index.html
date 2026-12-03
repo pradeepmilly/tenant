@@ -1263,13 +1263,13 @@ async function _doSaveTenant(flatId, name){
     data.id=editId;await put('tenants',data);
     auditLog('edit','tenant',editId,{before:prev,after:data});
     const fl=await g('flats',flatId);
-    if(fl&&fl.status!=='Occupied') await put('flats',{...fl,status:'Occupied',updatedAt:new Date().toISOString()});
+    if(fl&&(fl.status!=='Occupied'||parseFloat(fl.rent)!==data.rent)) await put('flats',{...fl,status:'Occupied',rent:data.rent,updatedAt:new Date().toISOString()});
     toast('✅ Tenant updated');
   } else {
     data.createdAt=new Date().toISOString();const tid=await add('tenants',data);
     auditLog('create','tenant',tid,{after:data});
     const fl=await g('flats',flatId);
-    if(fl&&fl.status!=='Occupied'){await put('flats',{...fl,status:'Occupied',updatedAt:new Date().toISOString()});toast('✅ Tenant registered · Flat marked Occupied');}
+    if(fl&&(fl.status!=='Occupied'||parseFloat(fl.rent)!==data.rent)){await put('flats',{...fl,status:'Occupied',rent:data.rent,updatedAt:new Date().toISOString()});toast('✅ Tenant registered · Flat marked Occupied');}
     else toast('✅ Tenant registered');
   }
   closeModal();renderTenants();renderFlats();renderDash();
@@ -1285,13 +1285,20 @@ async function viewTenant(id){
   // which would otherwise be a previous tenant's billing history on the same flat.
   const tMoveInMonth=t.moveIn?t.moveIn.slice(0,7):null;
   // Same-month handover: a bill dated the move-in month can still belong to the previous
-  // tenant if it was created before this tenant's move-in date.
+  // tenant. Prefer the tenantId tag (set on all new bills going forward). Otherwise use
+  // paidDate — the date the rent was actually paid for, which is meaningful regardless of
+  // when the DB row was touched — NOT createdAt, which is just a row-write timestamp and
+  // can be from today even for a backfilled/old payment. Last resort: match the tenant's
+  // own prorated rent amount; legacy bills default to excluded if nothing matches.
   const tBills=bills.filter(b=>{
     if(b.flatId!==t.flatId) return false;
     if(!tMoveInMonth) return true;
     if(b.month>tMoveInMonth) return true;
     if(b.month<tMoveInMonth) return false;
-    return !b.createdAt||b.createdAt>=t.moveIn;
+    if(b.tenantId) return b.tenantId===t.id;
+    if(b.paidDate) return b.paidDate>=t.moveIn;
+    const expected=prorateRent(t.rent,t.moveIn,b.month);
+    return Math.abs((parseFloat(b.rentDue)||0)-expected)<=50;
   }).sort((a,b)=>b.month.localeCompare(a.month));
   const totalPaid=tBills.filter(b=>b.rentStatus==='Paid').reduce((s,b)=>s+(parseFloat(b.rentPaid)||0),0);
   const today=new Date();today.setHours(0,0,0,0);
@@ -1376,7 +1383,7 @@ async function renderBilling(){
   const acctHtml=acctEntries.length===0?'':
     `<div class="sh" style="margin-bottom:8px"><span class="st">💳 ${monthLabel()} — Collection by Mode</span><button class="btn btn-sm btn-ghost" style="font-size:11px" onclick="showReport('accounts')">All time ›</button></div>
     <div class="acct-grid">${acctEntries.map(([name,d])=>`
-      <div class="acct-card" onclick="showReport('accounts')">
+      <div class="acct-card" onclick="showReport('accountDetail','${name.replace(/'/g,"\\'")}')">
         <div class="acct-icon">${getAcctIcon(name)}</div>
         <div class="acct-amt">₹${d.amt.toLocaleString('en-IN')}</div>
         <div class="acct-name">${esc(name)}</div>
@@ -1499,7 +1506,8 @@ async function quickPaid(flatId,rent,mk,existId){
   const eAmt=parseFloat(base.elecAmount)||0;
   const wPaid=base.waterStatus==='Paid';
   const ePaid=base.elecStatus==='Paid';
-  const data={...base,flatId,month:mk,rentDue:rent,rentPaid:rent,rentStatus:'Paid',
+  const ten=base.tenantId?null:(await ga('tenants')).find(t=>t.flatId===flatId&&!t.movedOut);
+  const data={...base,flatId,month:mk,tenantId:base.tenantId||ten?.id||null,rentDue:rent,rentPaid:rent,rentStatus:'Paid',
     account:base.account||'Cash',paidDate:base.paidDate||new Date().toISOString().split('T')[0],
     notes:base.notes||'',createdAt:base.createdAt||new Date().toISOString(),
     total:rent+(wPaid?wAmt:0)+(ePaid?eAmt:0)};
@@ -1812,7 +1820,11 @@ async function saveBill(){
   else if(_rentPaid > 0 && _rentPaid < _rentDue) _rentStatus = 'Partial';
   else if(_rentPaid === 0 && _rentStatus === 'Paid') _rentStatus = 'Pending'; // guard against stale dropdown
 
-  const data={flatId,month,
+  // Tag the active tenant at the time of billing so a later handover never mixes
+  // a previous tenant's record into the new tenant's ledger/history.
+  const _ten=(await ga('tenants')).find(t=>t.flatId===flatId&&!t.movedOut);
+
+  const data={flatId,month,tenantId:_ten?.id||null,
     account:document.getElementById('bf-acct').value,
     rentDue:_rentDue,
     rentPaid:_rentPaid,
@@ -1919,13 +1931,15 @@ async function runMarkPaid(){
   const fl=await g('flats',flatId);
   const bills=await ga('billing');
   const existing=bills.find(b=>b.flatId===flatId&&b.month===month);
+  const ten=(await ga('tenants')).find(t=>t.flatId===flatId&&!t.movedOut);
   if(existing){
     existing.rentPaid=existing.rentDue;existing.rentStatus='Paid';existing.elecStatus='Paid';
     existing.account=acct;existing.paidDate=new Date().toISOString().split('T')[0];
+    if(!existing.tenantId&&ten) existing.tenantId=ten.id;
     await put('billing',existing);
   } else {
     const rent=parseFloat(fl?.rent)||0;
-    await add('billing',{flatId,month,rentDue:rent,rentPaid:rent,rentStatus:'Paid',
+    await add('billing',{flatId,month,tenantId:ten?.id||null,rentDue:rent,rentPaid:rent,rentStatus:'Paid',
       waterUnits:0,waterRate:0.10,waterAmount:0,elecUnits:0,elecAmount:0,elecStatus:'Paid',
       total:rent,account:acct,paidDate:new Date().toISOString().split('T')[0],notes:'',createdAt:new Date().toISOString()});
   }
@@ -2032,7 +2046,7 @@ async function runAddMonth(){
     const rentDue=prorateRent(fullRent,ten?.moveIn,month);
     const prorated=rentDue!==fullRent;
     if(prorated) proratedCount++;
-    await add('billing',{flatId:fl.id,month,rentDue,
+    await add('billing',{flatId:fl.id,month,tenantId:ten?.id||null,rentDue,
       rentPaid:0,rentStatus:'Pending',waterUnits:0,waterRate:0.10,waterAmount:0,
       waterStatus:'Pending',elecUnits:0,elecAmount:0,elecStatus:'Pending',
       totalDue:rentDue,total:0,
@@ -2217,7 +2231,7 @@ function cleanPhone(p,cc){
 // ═══════════════════════════════════════════
 // REPORTS
 // ═══════════════════════════════════════════
-async function showReport(type){
+async function showReport(type,filterAcct,allTime){
   const allFlats=await ga('flats');
   const flats=filterByBuilding(allFlats); // scoped
   const flatIds=buildingFlatIds(allFlats);
@@ -2280,6 +2294,37 @@ async function showReport(type){
       ${rows.map(r=>`<tr><td><b>${r.mon}</b></td><td>₹${r.due.toLocaleString('en-IN')}</td><td>₹${r.paid.toLocaleString('en-IN')}</td><td>${r.pct}%</td><td style="color:var(--green)">${r.paidC}</td><td style="color:var(--red)">${r.pendC}</td></tr>`).join('')}
     </table></div>`;
   }
+  else if(type==='accountDetail'){
+    const acctName=filterAcct||'Other';
+    const acctKey=acctName.replace(/'/g,"\\'");
+    const monthFilter=allTime?null:monthKey();
+    title=allTime?`💳 ${acctName} — All Tenants Paid${scopeLabel}`:`💳 ${acctName} — ${monthLabel()}${scopeLabel}`;
+    const allTenants=await ga('tenants');
+    const rows=bills.filter(b=>(b.account||'Other')===acctName &&
+        (monthFilter?b.month===monthFilter:true) &&
+        (((parseFloat(b.rentPaid)||0)>0)||((parseFloat(b.waterAmount)||0)>0)||((parseFloat(b.elecAmount)||0)>0)))
+      .sort((a,c)=>(c.paidDate||c.month||'').localeCompare(a.paidDate||a.month||''))
+      .map(b=>{
+        const fl=allFlats.find(f=>f.id===b.flatId);
+        const ten=allTenants.find(t=>t.id===b.tenantId)||allTenants.find(t=>t.flatId===b.flatId&&!t.movedOut);
+        const collected=(parseFloat(b.rentPaid)||0)+(parseFloat(b.waterAmount)||0)+(parseFloat(b.elecAmount)||0);
+        return{tenant:ten?ten.name:'—',flat:fl?`${fl.block}-${fl.flatNo}`:'?',month:b.month||'—',paidDate:b.paidDate||'—',collected,status:b.rentStatus};
+      });
+    const grand=rows.reduce((s,r)=>s+r.collected,0);
+    html=`<div class="sh" style="margin-bottom:8px">
+      <span class="st"></span>
+      <button class="btn btn-sm btn-ghost" style="font-size:11px" onclick="showReport('accountDetail','${acctKey}',${allTime?'false':'true'})">${allTime?`◂ ${monthLabel()} only`:'All time ›'}</button>
+    </div>
+    <div class="srow" style="grid-template-columns:1fr 1fr">
+      <div class="scard"><div class="snum" style="font-size:15px;color:var(--blue)">₹${grand.toLocaleString('en-IN')}</div><div class="slbl">Total Collected</div></div>
+      <div class="scard"><div class="snum" style="color:var(--blue)">${rows.length}</div><div class="slbl">Payments</div></div>
+    </div>
+    <div class="rtable"><table>
+      <tr><th>Tenant</th><th>Flat</th><th>Month</th><th>Paid Date</th><th>Amount</th></tr>
+      ${rows.length?rows.map(r=>`<tr><td>${esc(r.tenant)}</td><td>${esc(r.flat)}</td><td>${r.month}</td><td>${r.paidDate}</td><td><b>₹${r.collected.toLocaleString('en-IN')}</b></td></tr>`).join('')
+        :`<tr><td colspan="5" style="text-align:center;color:var(--gray-400)">No payments found for ${esc(acctName)}${allTime?'':' in '+monthLabel()}</td></tr>`}
+    </table></div>`;
+  }
   else if(type==='accounts'){
     title=`Payment Mode Summary${scopeLabel}`;
     // All-time breakdown
@@ -2316,7 +2361,7 @@ async function showReport(type){
     </div>
     <div class="sh" style="margin-top:4px"><span class="st">All-time Breakdown</span></div>
     ${rows.map(r=>`
-      <div style="background:white;border-radius:10px;padding:11px 13px;margin-bottom:8px;box-shadow:var(--sh)">
+      <div style="background:white;border-radius:10px;padding:11px 13px;margin-bottom:8px;box-shadow:var(--sh);cursor:pointer" onclick="showReport('accountDetail','${r.acct.replace(/'/g,"\\'")}',true)">
         <div style="display:flex;justify-content:space-between;align-items:center">
           <div style="font-size:13px;font-weight:800">${esc(r.acct)}</div>
           <div style="font-size:14px;font-weight:900;color:var(--blue)">₹${r.collected.toLocaleString('en-IN')}</div>
@@ -2324,7 +2369,7 @@ async function showReport(type){
         <div class="pbar2" style="margin-top:7px"><div class="pfill2" style="width:${r.pct}%"></div></div>
         <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--gray-400);margin-top:4px">
           <span>${r.count} transaction${r.count!==1?'s':''} · ${r.months} month${r.months!==1?'s':''}</span>
-          <span>${r.pct}% of total</span>
+          <span>${r.pct}% of total · tap for tenants ›</span>
         </div>
       </div>`).join('')}
     ${allMonths.length>0?`
@@ -2634,9 +2679,12 @@ async function importSettings(input){
 async function exportExcel(){
   toast('⏳ Preparing export…');
   const allFlats=await ga('flats');
-  const flatIds=buildingFlatIds(allFlats);
-  // Export scoped to building if active
-  const flats=filterByBuilding(allFlats);
+  // Full backup — always exports every building's data, regardless of the
+  // active building filter in the UI. (This function backs "Backup Now",
+  // "Export Excel", and Drive Backup — none of those should ever silently
+  // drop data because a filter happened to be on.)
+  const flatIds=new Set(allFlats.map(f=>f.id));
+  const flats=allFlats;
   const allTenants=await ga('tenants');
   const allMoveouts=await ga('moveouts');
   // Exclude vacated tenants from Tenant_DB export (they're already in Vacated_Tenants sheet)
@@ -2670,11 +2718,9 @@ async function exportExcel(){
   const ws3=XLSX.utils.json_to_sheet(bills.map(b=>{const fl=allFlats.find(f=>f.id===b.flatId);const ten=allTenants.find(t=>t.flatId===b.flatId);return{'Month':b.month,'Block':fl?.block||'','Flat':fl?.flatNo||'','Tenant':ten?.name||'','Rent Due':b.rentDue,'Rent Paid':b.rentPaid,'Rent Status':b.rentStatus,'Water Units':b.waterUnits,'Water Rate':b.waterRate,'Water Amt':b.waterAmount,'Water Status':b.waterStatus||'Pending','Elec Units':b.elecUnits,'Elec Amt':b.elecAmount,'Elec Status':b.elecStatus||'Pending','Total Due':b.totalDue||0,'Total':b.total,'Account':b.account||'','Date':b.paidDate||'','Notes':b.notes||''}}));
   XLSX.utils.book_append_sheet(wb,ws3,'Billing');
 
-  // Expenses sheet
+  // Expenses sheet — always full, same reasoning as above
   const allExpRaw=await ga('expenses');
-  const expScope=filterByBuilding(await ga('flats'));
-  const expBldgs=new Set(expScope.map(f=>f.block));
-  const expRows=(activeBuilding==='All'?allExpRaw:allExpRaw.filter(e=>expBldgs.has(e.building)))
+  const expRows=allExpRaw
     .sort((a,b)=>b.month.localeCompare(a.month))
     .map(e=>({'Month':e.month,'Building':e.building,'Category':e.category,'Amount (₹)':e.amount,
       'Paid Date':e.paidDate||'','Account':e.account||'','Vendor':e.vendor||'','Notes':e.notes||''}));
@@ -2710,8 +2756,7 @@ async function exportExcel(){
   wsMo['!cols']=[{wch:10},{wch:8},{wch:20},{wch:14},{wch:22},{wch:8},{wch:12},{wch:12},{wch:12},{wch:18},{wch:14},{wch:14},{wch:14},{wch:12},{wch:22},{wch:10},{wch:10},{wch:10},{wch:10},{wch:14},{wch:10},{wch:20},{wch:20},{wch:12}];
   XLSX.utils.book_append_sheet(wb,wsMo,'Vacated_Tenants');
 
-  const suffix=activeBuilding!=='All'?`_${activeBuilding.replace(/\s+/g,'_')}`:'';
-  XLSX.writeFile(wb,`TMS${suffix}_${new Date().toISOString().split('T')[0]}.xlsx`);
+  XLSX.writeFile(wb,`TMS_${new Date().toISOString().split('T')[0]}.xlsx`);
   toast('✅ Excel downloaded!');
 }
 
@@ -2993,6 +3038,7 @@ async function runImport(wb){
   const moSheet=xlsxSheetToObjects(wb, sheetNames.find(s=>s.includes('vacat'))||'Vacated_Tenants');
   if(moSheet&&moSheet.length>0){
     const existingMo=await ga('moveouts');
+    const flatsForMo=await ga('flats');
     for(const row of moSheet){
       const name=String(row['Tenant Name']||'').trim();
       const block=String(row['Block']||'').trim();
@@ -3000,6 +3046,7 @@ async function runImport(wb){
       const moveOutDate=String(row['Move-Out Date']||'').trim();
       if(!name||!block||!flatNo){skipped++;continue;}
       if(existingMo.find(e=>e.tenantName===name&&e.block===block&&e.flatNo===flatNo&&e.moveOutDate===moveOutDate)){skipped++;continue;}
+      const moFlat=flatsForMo.find(f=>f.block===block&&f.flatNo===flatNo);
       await add('moveouts',{
         tenantId:null,tenantName:name,
         tenantPhone:String(row['Phone']||''),tenantEmail:String(row['Email']||''),
@@ -3007,7 +3054,7 @@ async function runImport(wb){
         moveInDate:String(row['Move-In Date']||''),moveOutDate,
         agreementDur:String(row['Agreement Duration']||''),agreementEnd:String(row['Agreement End']||''),
         noticePeriod:String(row['Notice Period']||''),tenantRemarks:String(row['Tenant Remarks']||''),
-        block,flatNo,flatId:null,
+        block,flatNo,flatId:moFlat?.id||null,
         deposit:parseFloat(row['Security Deposit']||0),deductions:parseFloat(row['Deductions']||0),
         deductionReason:String(row['Deduction Reason']||''),painting:parseFloat(row['Painting']||0),
         rentDue:parseFloat(row['Rent Due']||0),waterDue:parseFloat(row['Water Due']||0),
@@ -4344,11 +4391,20 @@ function removePin(){
 // ═══════════════════════════════════════════
 // RENT RECEIPT PDF
 // ═══════════════════════════════════════════
+// Rent is postpaid: a bill recorded/paid in calendar month X is actually
+// covering the tenant's stay in month X-1 (e.g. paid in June → rent for May).
+// Receipts should label the rent period as the month BEFORE bill.month.
+function rentPeriodLabel(billMonth){
+  let [y,m]=billMonth.split('-').map(Number);
+  m-=1; if(m<1){m=12;y--;}
+  return `${MONTHS[m-1]} ${y}`;
+}
+
 // Builds the inner receipt HTML (used both in-app and print)
 function buildReceiptHTML(bill, fl, ten, society){
   const now       = new Date().toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'});
   const receiptNo = `RCP-${fl.id}-${bill.month.replace('-','')}`;
-  const monthFmt  = `${MONTHS[parseInt(bill.month.split('-')[1])-1]} ${bill.month.split('-')[0]}`;
+  const monthFmt  = rentPeriodLabel(bill.month);
   return{receiptNo, monthFmt, html:`
     <div style="text-align:center;border-bottom:3px double #1a3a5c;padding-bottom:12px;margin-bottom:14px">
       <div style="font-size:20px;font-weight:900;color:#1a3a5c">🏢 ${esc(society)}</div>
@@ -4386,11 +4442,57 @@ function buildReceiptHTML(bill, fl, ten, society){
   `};
 }
 
+// A flat can have had several tenants over time. A bill's "tenant" must be
+// resolved the same way the ledger does — never just "whoever lives there now" —
+// otherwise a receipt for an old bill (e.g. paid by the previous tenant before
+// move-out) ends up printed with the NEW tenant's name on it.
+async function findBillTenant(bill, tenants){
+  if(bill.tenantId){
+    const direct=tenants.find(t=>t.id===bill.tenantId);
+    if(direct) return direct;
+  }
+  const candidates=tenants.filter(t=>t.flatId===bill.flatId);
+  const refDate=bill.paidDate||(bill.month?bill.month+'-01':'');
+  const inRange=candidates.filter(t=>{
+    if(t.moveIn&&refDate&&refDate<t.moveIn) return false;
+    if(t.moveOutDate&&refDate&&refDate>t.moveOutDate) return false;
+    return true;
+  });
+  if(inRange.length===1) return inRange[0];
+  if(inRange.length>1) return inRange.sort((a,b)=>(b.moveIn||'').localeCompare(a.moveIn||''))[0];
+
+  // No tenant row covers this bill's date — happens when an older tenant was
+  // removed from the 'tenants' table instead of kept with movedOut:true (e.g.
+  // imported/demo data, or a manual edit rather than using the Move-Out flow).
+  // Fall back to move-out history, which snapshots who lived there and when,
+  // independent of whether their tenants row still exists.
+  if(candidates.length<=1){
+    // Imported moveout records often have flatId:null (matched only by block/flatNo
+    // text at import time) — fall back to matching on the flat's block+flatNo too.
+    const fl=await g('flats',bill.flatId);
+    const moveouts=(await ga('moveouts')).filter(m=>m.flatId===bill.flatId||(fl&&m.block===fl.block&&m.flatNo===fl.flatNo));
+    if(moveouts.length){
+      const moMatch=moveouts.find(m=>{
+        if(m.moveInDate&&refDate&&refDate<m.moveInDate) return false;
+        if(m.moveOutDate&&refDate&&refDate>m.moveOutDate) return false;
+        return true;
+      })||moveouts.sort((a,b)=>(b.moveOutDate||'').localeCompare(a.moveOutDate||''))[0];
+      // Only trust the move-out record if it actually predates/covers the bill —
+      // don't show a vacated tenant's name on a bill that's clearly the current one.
+      if(moMatch && (!candidates[0]?.moveIn || refDate<candidates[0].moveIn)){
+        return {name:moMatch.tenantName,phone:moMatch.tenantPhone,id:moMatch.tenantId,flatId:bill.flatId,_fromMoveout:true};
+      }
+    }
+  }
+  if(candidates.length<=1) return candidates[0]||null;
+  return candidates.find(t=>!t.movedOut)||candidates.sort((a,b)=>(b.moveIn||'').localeCompare(a.moveIn||''))[0];
+}
+
 async function generateReceipt(billId, flatId){
   const bill    = await g('billing', billId);
   const fl      = await g('flats', flatId);
   const tenants = await ga('tenants');
-  const ten     = tenants.find(t=>t.flatId===flatId);
+  const ten     = await findBillTenant(bill, tenants);
   const society = await getSetting('society','Society Management');
   const cc      = await getSetting('countryCode','91');
   const {receiptNo, monthFmt, html} = buildReceiptHTML(bill, fl, ten, society);
@@ -4442,7 +4544,7 @@ function printReceiptInApp(society, receiptNo, monthFmt){
 // ═══════════════════════════════════════════
 
 function buildReceiptMsg(bill, fl, ten, society){
-  const monthFmt=`${MONTHS[parseInt(bill.month.split('-')[1])-1]} ${bill.month.split('-')[0]}`;
+  const monthFmt=rentPeriodLabel(bill.month);
   const receiptNo=`RCP-${fl.id}-${bill.month.replace('-','')}`;
   const lines=[
     `Dear ${ten.name},`,
@@ -4475,7 +4577,7 @@ async function sendReceiptWA(billId, flatId){
   const bill    = await g('billing', billId);
   const fl      = await g('flats', flatId);
   const tenants = await ga('tenants');
-  const ten     = tenants.find(t=>t.flatId===flatId);
+  const ten     = await findBillTenant(bill, tenants);
   const cc      = await getSetting('countryCode','91');
   const society = await getSetting('society','Society Management');
 
@@ -4502,7 +4604,7 @@ async function sendAllReceiptsWA(){
   const queue=[], noPh=[];
   for(const bill of paidBills){
     const fl  = allFlats.find(f=>f.id===bill.flatId);
-    const ten = tenants.find(t=>t.flatId===bill.flatId);
+    const ten = await findBillTenant(bill, tenants);
     if(!ten?.phone){ noPh.push(fl?.flatNo||'?'); continue; }
     const ph  = cleanPhone(ten.phone, cc);
     const msg = buildReceiptMsg(bill, fl, ten, society);
@@ -5020,6 +5122,7 @@ async function importMoveOutExcel(input){
       if(!ws){toast('❌ No sheet found');return;}
       const rows=XLSX.utils.sheet_to_json(ws,{defval:''});
       const existing=await ga('moveouts');
+      const flatsForMo=await ga('flats');
       let added=0,skipped=0;
       for(const row of rows){
         const name=String(row['Tenant Name']||'').trim();
@@ -5029,6 +5132,7 @@ async function importMoveOutExcel(input){
         if(!name||!block||!flatNo){skipped++;continue;}
         // Skip if same name+flat+moveOutDate already exists
         if(existing.find(e=>e.tenantName===name&&e.block===block&&e.flatNo===flatNo&&e.moveOutDate===moveOutDate)){skipped++;continue;}
+        const moFlat=flatsForMo.find(f=>f.block===block&&f.flatNo===flatNo);
         await add('moveouts',{
           tenantId:null,
           tenantName:name,
@@ -5043,7 +5147,7 @@ async function importMoveOutExcel(input){
           noticePeriod:String(row['Notice Period']||''),
           tenantRemarks:String(row['Tenant Remarks']||''),
           block,flatNo,
-          flatId:null,
+          flatId:moFlat?.id||null,
           deposit:parseFloat(row['Security Deposit']||0),
           deductions:parseFloat(row['Deductions']||0),
           deductionReason:String(row['Deduction Reason']||''),
@@ -5474,14 +5578,21 @@ async function viewFlatLedger(flatId){
   const ten=(await ga('tenants')).find(t=>t.flatId===flatId&&!t.movedOut);
   // Scope to the current tenant's own tenancy — exclude bills from before they moved in,
   // which would otherwise be a previous tenant's billing history mixed into this flat's ledger.
-  // A handover can happen mid-month, so for the move-in month itself also check the bill's
-  // createdAt timestamp against the move-in date (same-month bills can still belong to the old tenant).
+  // A handover can happen mid-month, so for the move-in month itself prefer the tenantId
+  // tag (set on all new bills going forward). Otherwise use paidDate — the date rent was
+  // actually paid for, meaningful regardless of when the DB row was written — NOT
+  // createdAt, which is just a row-write timestamp and can be from today even for a
+  // backfilled/old payment. Last resort: match the tenant's own prorated rent amount;
+  // legacy same-month bills default to excluded if nothing matches.
   const tMoveInMonth=ten?.moveIn?ten.moveIn.slice(0,7):null;
   const allBills=(await gaIdx('billing','flatId',flatId)).filter(b=>{
     if(!tMoveInMonth) return true;
     if(b.month>tMoveInMonth) return true;
     if(b.month<tMoveInMonth) return false;
-    return !b.createdAt||b.createdAt>=ten.moveIn;
+    if(b.tenantId) return b.tenantId===ten.id;
+    if(b.paidDate) return b.paidDate>=ten.moveIn;
+    const expected=prorateRent(ten.rent,ten.moveIn,b.month);
+    return Math.abs((parseFloat(b.rentDue)||0)-expected)<=50;
   }).sort((a,b)=>b.month.localeCompare(a.month));
   const allPay=await ga('payments');
 
@@ -5968,18 +6079,22 @@ async function importDocuments(input){
     let added=0,skipped=0,unmatched=0;
 
     for(const d of incoming){
-      // Try to match tenant by name + flat if tenantId changed across devices
+      // Match tenant by name + block + flat first — tenantId is just a local
+      // auto-increment number, so the same id can belong to a totally
+      // different person on another device/database. Only trust a raw id
+      // match as a last-resort fallback for older exports that don't carry
+      // the _tenantName/_block/_flatNo fields.
       let targetTenantId=null;
-      const localTen=allTenants.find(t=>t.id===d.tenantId);
-      if(localTen){
-        targetTenantId=localTen.id;
-      } else if(d._tenantName){
-        // Fallback: match by tenant name + block + flat
+      if(d._tenantName){
         const matched=allTenants.find(t=>{
           const fl=allFlats.find(f=>f.id===t.flatId);
           return t.name===d._tenantName&&fl?.block===d._block&&fl?.flatNo===d._flatNo;
         });
         if(matched) targetTenantId=matched.id;
+      }
+      if(!targetTenantId){
+        const localTen=allTenants.find(t=>t.id===d.tenantId);
+        if(localTen) targetTenantId=localTen.id;
       }
       if(!targetTenantId){unmatched++;continue;}
 
@@ -6073,14 +6188,19 @@ async function autoAddCurrentMonth(){
     return;
   }
 
+  const tenants = await ga('tenants');
   for(const fl of toAdd){
+    const ten=tenants.find(t=>t.flatId===fl.id&&!t.movedOut);
+    const fullRent=parseFloat(fl.rent)||0;
+    const rentDue=prorateRent(fullRent,ten?.moveIn,mk);
+    const prorated=rentDue!==fullRent;
     await add('billing',{
-      flatId:fl.id, month:mk,
-      rentDue:parseFloat(fl.rent)||0, rentPaid:0, rentStatus:'Pending',
+      flatId:fl.id, month:mk, tenantId:ten?.id||null,
+      rentDue, rentPaid:0, rentStatus:'Pending',
       waterUnits:0, waterRate:0.10, waterAmount:0, waterStatus:'Pending',
       elecUnits:0, elecAmount:0, elecStatus:'Pending',
-      totalDue:parseFloat(fl.rent)||0, total:0,
-      account:'', paidDate:'', notes:'', createdAt:new Date().toISOString()
+      totalDue:rentDue, total:0,
+      account:'', paidDate:'', notes:prorated?`Prorated rent — moved in ${ten.moveIn}`:'', createdAt:new Date().toISOString()
     });
   }
   await setSetting('lastAutoGenMonth', mk);
@@ -6133,8 +6253,11 @@ async function init(){
     const openCount=maint.filter(m=>m.status==='Open'||m.status==='In Progress').length;
     const sub=document.getElementById('maint-badge-sub');
     if(sub&&openCount>0) sub.textContent=`${openCount} open request${openCount!==1?'s':''}`;
-    // Auto-generate billing entries for the current month
-    autoAddCurrentMonth();
+    // Auto-generate billing entries for the current month — disabled.
+    // Was creating "Pending" rows for new tenants before their move-in date
+    // was saved, locking in full (non-prorated) rent. Use the "Add Next
+    // Month" button manually instead (e.g. at month-end).
+    // autoAddCurrentMonth();
   },1500);
 }
 init();
