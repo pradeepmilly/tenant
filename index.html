@@ -368,7 +368,7 @@ input.fc,select.fc,textarea.fc,.srch input{font-size:16px;min-height:46px}
 .ws-seg{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:12px 0}
 .ws-seg button[aria-pressed=true]{background:var(--accent-wash);border-color:var(--accent);color:var(--accent);font-weight:800}
 .ws-error{color:var(--red);font-size:13px;min-height:18px;margin:5px 0}.ws-warning{padding:10px;border-radius:10px;background:var(--amber-lt);color:var(--amber);font-size:13px}
-.ws-review .btn{margin-top:8px}.ws-review dt{overflow-wrap:anywhere}.ws-metrics,.ws-hero,.ws-actions,.ws-panel{min-width:0}
+[hidden].btn{display:none!important}.ws-review .btn{margin-top:8px}.ws-review dt{overflow-wrap:anywhere}.ws-metrics,.ws-hero,.ws-actions,.ws-panel{min-width:0}
 #ws-more-empty{margin:12px 0}.ws-more-section[hidden],.ws-more-card[hidden]{display:none!important}
 @media(min-width:760px){.pg{padding:24px 30px 40px}.ws-actions{grid-template-columns:repeat(4,minmax(0,1fr))}.ws-panes{grid-template-columns:1.12fr 1fr}.ws-hero{padding:23px}.ws-panel{padding:17px}.ws-actions,.ws-metrics,.ws-panes{gap:13px}.ws-meta-heading{display:grid;gap:6px}.cact .btn{min-height:36px}#bnav{justify-content:center}.ni{flex:0 1 130px}}
 @media(max-width:360px){.pg{padding-inline:10px}.hbtns{gap:2px}.brand-mark{display:none}.ws-metric{padding:8px}.ws-hero button{padding-inline:7px}.ws-row{padding:8px}}
@@ -440,7 +440,8 @@ input.fc,select.fc,textarea.fc,.srch input{font-size:16px;min-height:46px}
     </div>
     <div class="chips" id="bill-chips">
       <button class="chip active" onclick="setBillFilter('All',this)">All</button>
-      <button class="chip" onclick="setBillFilter('Paid',this)">✅ Paid</button>
+      <button class="chip" onclick="setBillFilter('Paid',this)">✅ Settled</button>
+      <button class="chip" onclick="setBillFilter('Deposit',this)">🔐 Deposit Adjusted</button>
       <button class="chip" onclick="setBillFilter('Pending',this)">⏳ Pending</button>
       <button class="chip" onclick="setBillFilter('Overdue',this)">🔴 Overdue</button>
       <button class="chip" onclick="setBillFilter('NoEntry',this)">➕ No Entry</button>
@@ -513,7 +514,9 @@ input.fc,select.fc,textarea.fc,.srch input{font-size:16px;min-height:46px}
       <div class="mcard" onclick="openPinSettings()"><div class="mico">🔐</div><div class="mtxt">App Lock</div><div class="msub">PIN protection</div></div>
       <div class="mcard" onclick="openNotificationSettings()"><div class="mico">🔔</div><div class="mtxt">Notifications</div><div class="msub">Reminders & alerts</div></div>
       <div class="mcard" onclick="wsDataHealth()"><div class="mico">✓</div><div class="mtxt">Data Health</div><div class="msub">Read-only checks for duplicates and missing links</div></div>
-      <div class="mcard" onclick="openBackupSettings()"><div class="mico">💾</div><div class="mtxt">Backup & Restore</div><div class="msub">Schedule, export, import</div></div>
+      <div class="mcard" onclick="exportFullBackup()"><div class="mico">💾</div><div class="mtxt">Download Full Backup</div><div class="msub">All buildings · full JSON</div></div>
+      <div class="mcard" onclick="openFullRestore()"><div class="mico">📥</div><div class="mtxt">Restore Full Backup</div><div class="msub">Import full JSON from Files</div></div>
+      <div class="mcard" onclick="openBackupSettings()"><div class="mico">⚙️</div><div class="mtxt">Backup & Restore Settings</div><div class="msub">Schedule and backup history</div></div>
       <div class="mcard" onclick="openDriveBackupSettings()"><div class="mico">☁️</div><div class="mtxt">Drive Backup</div><div class="msub">Google Drive sync</div></div>
       <div class="mcard" onclick="exportExcel()"><div class="mico">📊</div><div class="mtxt">Export Excel</div><div class="msub">Download all data</div></div>
       <div class="mcard" onclick="document.getElementById('import-file').click()"><div class="mico">📥</div><div class="mtxt">Import Excel</div><div class="msub">Flats, tenants, billing</div></div>
@@ -522,7 +525,6 @@ input.fc,select.fc,textarea.fc,.srch input{font-size:16px;min-height:46px}
       <div class="mcard" onclick="showImportGuide()"><div class="mico">📋</div><div class="mtxt">Import Guide</div><div class="msub">Column format & template</div></div>
     </div>
     <input type="file" id="import-file" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleImportFile(this)">
-    <input type="file" id="restore-full-file" accept=".json" style="display:none" onchange="restoreFullBackup(this)">
     <input type="file" id="import-docs-file" accept=".json" style="display:none" onchange="importDocuments(this)">
   </div>
 </main>
@@ -881,6 +883,17 @@ function invoiceTotal(b){return money(money(b.rentDue)+money(b.waterAmount)+mone
 function dueDateFor(b,day=1){if(validDate(b.dueDate))return b.dueDate;if(!validMonth(b.month))return '';const [y,m]=b.month.split('-').map(Number);return localDate(new Date(y,m,Math.min(28,Math.max(1,Number(day)||1))))}
 function isOverdue(b,day=1,today=localDate()){const due=dueDateFor(b,day);return rentBalance(b)>0&&!!due&&today>due}
 function statusFor(b,day=1,today=localDate()){if(rentBalance(b)===0)return 'Paid';if(money(b.rentPaid)+money(b.rentDepositApplied)>0)return 'Partial';return isOverdue(b,day,today)?'Overdue':'Pending'}
+// Keep canonical accounting statuses (Paid/Partial/etc.) for existing reports and filters.
+function rentDisplayStatus(b,day=1){
+ const status=statusFor(b,day);
+ if(money(b.rentDepositApplied)<=0)return status;
+ return rentBalance(b)>0?'Partially adjusted with security deposit':money(b.rentPaid)>0?'Settled · cash + security deposit':'Adjusted with security deposit';
+}
+function depositRentBadge(b,day=1){
+ const status=statusFor(b,day);
+ return '<span class="badge '+(money(b.rentDepositApplied)>0?(rentBalance(b)>0?'bg-yellow':'bg-green'):status==='Paid'?'bg-green':status==='Overdue'?'bg-red':'bg-yellow')+'" style="white-space:normal;text-align:center;line-height:1.3">'+esc(rentDisplayStatus(b,day))+'</span>';
+}
+function depositAmountText(amount){return '₹'+money(amount).toLocaleString('en-IN',{maximumFractionDigits:2});}
 function normalizeBill(b,day=1){return {...b,rentStatus:statusFor(b,day),total:cashCollected(b),totalDue:invoiceTotal(b)}}
 function billKey(b){return `${b.flatId}|${esc(b.month)}|${b.tenantId??('legacy:'+String(b.tenantName||'').trim().toLowerCase())}`}
 function sameInvoice(b,data){return billKey(b)===billKey(data)}
@@ -918,6 +931,8 @@ function wsModalState(){
  modal.inert=confirmOpen;
 }
 function openModal(title,html){
+ if(fullRestoreRunning)return;
+ releaseBackupLinks();
  const modal=document.getElementById('modal');
  if(!modal.classList.contains('open'))wsReturnFocus=document.activeElement;
  document.getElementById('mtitle').textContent=title;document.getElementById('mbody').innerHTML=html;
@@ -926,6 +941,8 @@ function openModal(title,html){
  if(document.getElementById('pin-lock').classList.contains('hidden'))modal.querySelector('.mclose').focus({preventScroll:true});
 }
 function closeModal(){
+ if(fullRestoreRunning)return;
+ releaseBackupLinks();
  const modal=document.getElementById('modal'),wasOpen=modal.classList.contains('open');
  modal.classList.remove('open');editId=null;wsModalState();
  if(wasOpen&&wsReturnFocus?.isConnected)wsReturnFocus.focus({preventScroll:true});
@@ -1424,7 +1441,7 @@ async function viewTenant(id){
       ${tBills.length===0?'<div style="color:var(--gray-400);font-size:13px;text-align:center;padding:12px">No billing records</div>':
         tBills.slice(0,8).map(b=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--gray-100)">
           <span style="font-size:13px;font-weight:700">${esc(b.month)}</span>
-          <span class="badge ${b.rentStatus==='Paid'?'bg-green':b.rentStatus==='Overdue'?'bg-red':'bg-yellow'}">${esc(b.rentStatus)}</span>
+          <div style="text-align:right">${depositRentBadge(b)}${money(b.rentDepositApplied)>0?`<div class="bill-sub">${depositAmountText(b.rentDepositApplied)} deposit credit</div>`:''}</div>
           <span style="font-size:13px;font-weight:800">₹${(parseFloat(b.total)||0).toLocaleString('en-IN')}</span>
         </div>`).join('')}
     </div>
@@ -1476,7 +1493,7 @@ async function renderBilling(){
   const related=bills.some(b=>billBelongs(b,t,tenants));
   if(!related)entries.push({bill:null,flat:flats.find(f=>f.id===t.flatId),ten:t});
  }
- entries=entries.filter(({bill:b})=>{switch(filter){case 'Paid':return !!b&&rentBalance(b)===0;case 'Pending':return !!b&&rentBalance(b)>0&&!isOverdue(b,day);case 'Overdue':return !!b&&isOverdue(b,day);case 'NoEntry':return !b;case 'WaterPending':return !!b&&utilityBalance(b,'water')>0;case 'ElecPending':return !!b&&utilityBalance(b,'elec')>0;default:return true}});
+ entries=entries.filter(({bill:b})=>{switch(filter){case 'Paid':return !!b&&rentBalance(b)===0;case 'Deposit':return !!b&&money(b.rentDepositApplied)>0;case 'Pending':return !!b&&rentBalance(b)>0&&!isOverdue(b,day);case 'Overdue':return !!b&&isOverdue(b,day);case 'NoEntry':return !b;case 'WaterPending':return !!b&&utilityBalance(b,'water')>0;case 'ElecPending':return !!b&&utilityBalance(b,'elec')>0;default:return true}});
  if(query.trim())entries=entries.filter(e=>wsMatches([e.flat.block,e.flat.flatNo,e.flat.block+'-'+e.flat.flatNo,e.ten?.name,e.bill?.tenantName].join(' '),query));
  document.getElementById('ws-bill-count').textContent=entries.length+' matching entr'+(entries.length===1?'y':'ies');
  entries.sort((a,b)=>String(a.flat.block+' '+a.flat.flatNo).localeCompare(String(b.flat.block+' '+b.flat.flatNo),undefined,{numeric:true}));
@@ -1485,10 +1502,10 @@ async function renderBilling(){
  if(run!==wsBillingRun||scope!==activeBuilding||mk!==monthKey())return;
  document.getElementById('bill-list').innerHTML=entries.map(({bill:b,flat:f,ten},i)=>{
   const rentDue=b?money(b.rentDue):rentForStay(ten.rent,ten,mk),status=b?statusFor(b,day):'No Entry',remaining=b?rentBalance(b):rentDue,water=b?utilityBalance(b,'water'):0,elec=b?utilityBalance(b,'elec'):0;
-  return `<div class="card"><div class="bill-row"><div><div class="cname">${esc(f.block)} — ${esc(f.flatNo)}</div><div class="bill-sub">${esc(ten?.name||b?.tenantName||'Unassigned tenancy')} · Rent due ₹${rentDue.toLocaleString('en-IN')}</div>${b?`<div class="bill-sub">Received ₹${cashCollected(b).toLocaleString('en-IN')} · Rent balance ₹${remaining.toLocaleString('en-IN')}</div>`:''}</div><div><span class="badge ${status==='Paid'?'bg-green':b&&isOverdue(b,day)?'bg-red':'bg-yellow'}">${status}</span></div></div>
+  return `<div class="card"><div class="bill-row"><div><div class="cname">${esc(f.block)} — ${esc(f.flatNo)}</div><div class="bill-sub">${esc(ten?.name||b?.tenantName||'Unassigned tenancy')} · Rent due ₹${rentDue.toLocaleString('en-IN')}</div>${b?`<div class="bill-sub">Rent cash received ${depositAmountText(b.rentPaid)} · Rent balance ${depositAmountText(remaining)}</div>${money(b.rentDepositApplied)>0?`<div class="bill-sub" style="color:var(--purple);font-weight:800">🔐 Security deposit adjusted: ${depositAmountText(b.rentDepositApplied)}</div>`:''}`:''}</div><div>${b?depositRentBadge(b,day):'<span class="badge bg-yellow">No Entry</span>'}</div></div>
   ${b?`<div class="util-row">${money(b.waterAmount)>0?`<span>💧 Balance ₹${water.toLocaleString('en-IN')}</span>`:''}${money(b.elecAmount)>0?`<span>⚡ Balance ₹${elec.toLocaleString('en-IN')}</span>`:''}${fees[i]>0?`<span style="color:var(--red)">⏰ Estimated late fee ₹${fees[i].toLocaleString('en-IN')} (not posted)</span>`:''}</div>`:''}
   <div class="cact">${b?(remaining>0?`<button class="btn btn-sm btn-green" onclick="wsOpenRent(${b.id})">Record rent</button>`:''):`<button class="btn btn-sm btn-amber" onclick="openBillForTenancy(${f.id},${ten.id})">+ Create invoice</button>`}
-  ${b?`<button class="btn btn-sm btn-outline" onclick="editBill(${b.id})">✏️ Edit</button><button class="btn btn-sm btn-ghost" onclick="viewPaymentHistory(${b.id})">💳 Payments</button>`:''}
+  ${b?`<button class="btn btn-sm btn-outline" onclick="editBill(${b.id})">✏️ Edit</button><button class="btn btn-sm btn-ghost" onclick="viewPaymentHistory(${b.id})">💳 Payments & credits</button>`:''}
   ${b&&water>0?`<button class="btn btn-sm btn-teal" onclick="quickPayUtil(${b.id},'water')">💧 Pay water</button>`:''}${b&&elec>0?`<button class="btn btn-sm btn-amber" onclick="quickPayUtil(${b.id},'elec')">⚡ Pay elec</button>`:''}
   <button class="btn btn-sm btn-ghost" onclick="viewFlatLedger(${f.id})">📒 Flat ledger</button>
   ${b&&cashCollected(b)>0?`<button class="btn btn-sm btn-ghost" onclick="generateReceipt(${b.id},${f.id})">🧾 Receipt</button>`:''}
@@ -1586,6 +1603,7 @@ async function openBillForm(flatId,billData){
     </div>
     <div style="padding:8px 0 4px;font-size:12px;font-weight:800;color:var(--amber);text-transform:uppercase;letter-spacing:.5px">— Rent —</div>
     <div id="bf-prorate-note"></div>
+    ${money(f.rentDepositApplied)>0?`<div class="ws-warning">🔐 ${esc(rentDisplayStatus(f))}: ${depositAmountText(f.rentDepositApplied)}<br>Remaining rent: ${depositAmountText(rentBalance(f))}. This is a non-cash credit; do not enter it as rent collected.</div>`:''}
     <div class="frow">
       <div class="fg"><label class="fl">Rent Due (₹)</label>
         <input class="fc" id="bf-rdue" type="number" value="${f.rentDue||''}" oninput="calcTotal()" placeholder="15000"></div>
@@ -2087,7 +2105,7 @@ async function showReport(type,filterAcct,allTime){
     title=`Monthly Collection${scopeLabel} — ${monthLabel()}`;
     const rows=bills.filter(b=>b.month===mk).map(b=>{
       const fl=allFlats.find(f=>f.id===b.flatId);
-      return{flat:`${fl?fl.block+'-'+fl.flatNo:'?'}`,due:money(b.rentDue),paid:money(b.rentPaid),balance:rentBalance(b),water:money(b.waterAmount),elec:money(b.elecAmount),total:cashCollected(b),status:statusFor(b),acct:b.account||'—'};
+      return{flat:`${fl?fl.block+'-'+fl.flatNo:'?'}`,due:money(b.rentDue),paid:money(b.rentPaid),deposit:money(b.rentDepositApplied),balance:rentBalance(b),water:money(b.waterAmount),elec:money(b.elecAmount),total:cashCollected(b),status:rentDisplayStatus(b),canonical:statusFor(b),acct:b.account||'—'};
     });
     const totDue=rows.reduce((s,r)=>s+r.due,0);const totPaid=rows.reduce((s,r)=>s+r.paid,0);
     html=`<div class="srow">
@@ -2096,8 +2114,8 @@ async function showReport(type,filterAcct,allTime){
       <div class="scard"><div class="snum" style="font-size:14px;color:var(--red)">₹${rows.reduce((s,r)=>s+r.balance,0).toLocaleString('en-IN')}</div><div class="slbl">Outstanding</div></div>
     </div>
     <div class="rtable"><table>
-      <tr><th>Flat</th><th>Due</th><th>Paid</th><th>Water</th><th>Elec</th><th>Total</th><th>Status</th></tr>
-      ${rows.map(r=>`<tr><td>${esc(r.flat)}</td><td>₹${r.due.toLocaleString('en-IN')}</td><td>₹${r.paid.toLocaleString('en-IN')}</td><td>₹${r.water.toLocaleString('en-IN')}</td><td>₹${r.elec.toLocaleString('en-IN')}</td><td><b>₹${r.total.toLocaleString('en-IN')}</b></td><td><span class="badge ${r.status==='Paid'?'bg-green':r.status==='Overdue'?'bg-red':'bg-yellow'}">${esc(r.status)}</span></td></tr>`).join('')}
+      <tr><th>Flat</th><th>Due</th><th>Rent cash</th><th>Rent deposit</th><th>Water</th><th>Elec</th><th>Total cash</th><th>Status</th></tr>
+      ${rows.map(r=>`<tr><td>${esc(r.flat)}</td><td>₹${r.due.toLocaleString('en-IN')}</td><td>₹${r.paid.toLocaleString('en-IN')}</td><td>${depositAmountText(r.deposit)}</td><td>₹${r.water.toLocaleString('en-IN')}</td><td>₹${r.elec.toLocaleString('en-IN')}</td><td><b>₹${r.total.toLocaleString('en-IN')}</b></td><td><span class="badge ${r.canonical==='Paid'?'bg-green':r.canonical==='Overdue'?'bg-red':'bg-yellow'}">${esc(r.status)}</span></td></tr>`).join('')}
     </table></div>`;
   }
   else if(type==='outstanding'){
@@ -2326,6 +2344,7 @@ async function openSettings(){
       <button class="btn btn-ghost btn-full" onclick="document.getElementById('settings-import-file').click()" style="font-size:12px">📥 Import Settings</button>
     </div>
     <input type="file" id="settings-import-file" accept=".json" style="display:none" onchange="importSettings(this)">
+    <button class="btn btn-purple btn-full" style="margin-top:10px" onclick="openBackupSettings()">💾 Full Database Backup & Restore</button>
     <div style="padding:8px 0 4px;font-size:12px;font-weight:800;color:var(--amber);text-transform:uppercase;letter-spacing:.5px;margin-top:10px">— Data Tools —</div>
     <div style="display:flex;gap:8px">
       <button class="btn btn-amber btn-full" onclick="runDataRepair()" style="font-size:12px">🔧 Repair Bill Totals</button>
@@ -2469,7 +2488,7 @@ async function exportExcel(){
   }}));
   XLSX.utils.book_append_sheet(wb,ws2,'Tenant_DB');
 
-  const ws3=XLSX.utils.json_to_sheet(bills.map(b=>{const fl=allFlats.find(f=>f.id===b.flatId);const ten=billOwner(b,allTenants);return{'Month':b.month,'Block':fl?.block||'','Flat':fl?.flatNo||'','Tenant':ten?.name||b.tenantName||'','Due Date':b.dueDate||'','Rent Deposit Applied':b.rentDepositApplied||0,'Water Deposit Applied':b.waterDepositApplied||0,'Elec Deposit Applied':b.elecDepositApplied||0,'Water Cash Paid':utilityCash(b,'water'),'Elec Cash Paid':utilityCash(b,'elec'),'Rent Due':b.rentDue,'Rent Paid':b.rentPaid,'Rent Status':b.rentStatus,'Water Units':b.waterUnits,'Water Rate':b.waterRate,'Water Amt':b.waterAmount,'Water Status':b.waterStatus||'Pending','Elec Units':b.elecUnits,'Elec Amt':b.elecAmount,'Elec Status':b.elecStatus||'Pending','Total Due':invoiceTotal(b),'Total':cashCollected(b),'Account':b.account||'','Date':b.paidDate||'','Notes':b.notes||''}}));
+  const ws3=XLSX.utils.json_to_sheet(bills.map(b=>{const fl=allFlats.find(f=>f.id===b.flatId);const ten=billOwner(b,allTenants);return{'Month':b.month,'Block':fl?.block||'','Flat':fl?.flatNo||'','Tenant':ten?.name||b.tenantName||'','Due Date':b.dueDate||'','Rent Deposit Applied':b.rentDepositApplied||0,'Water Deposit Applied':b.waterDepositApplied||0,'Elec Deposit Applied':b.elecDepositApplied||0,'Water Cash Paid':utilityCash(b,'water'),'Elec Cash Paid':utilityCash(b,'elec'),'Rent Due':b.rentDue,'Rent Paid':b.rentPaid,'Rent Status':b.rentStatus,'Rent Settlement Method':rentDisplayStatus(b),'Water Units':b.waterUnits,'Water Rate':b.waterRate,'Water Amt':b.waterAmount,'Water Status':b.waterStatus||'Pending','Elec Units':b.elecUnits,'Elec Amt':b.elecAmount,'Elec Status':b.elecStatus||'Pending','Total Due':invoiceTotal(b),'Total':cashCollected(b),'Account':b.account||'','Date':b.paidDate||'','Notes':b.notes||''}}));
   XLSX.utils.book_append_sheet(wb,ws3,'Billing');
 
   // Expenses sheet — always full, same reasoning as above
@@ -3962,29 +3981,144 @@ async function exportExpensesExcel(){
 
 
 const BACKUP_STORES=['flats','tenants','billing','settings','waterReadings','expenses','maintenance','payments','moveouts','auditLog','documents'];
-async function exportFullBackup(){
- return guarded(async()=>{
-  const records=await atomic(BACKUP_STORES,async a=>{const out={};for(const st of BACKUP_STORES)out[st]=await a.all(st);return out});
-  const payload={format:'TMS-Full-Backup',version:1,createdAt:new Date().toISOString(),records};
-  const blob=new Blob([JSON.stringify(payload)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');
-  link.href=url;link.download='TMS_full_backup_'+localDate()+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);await markBackupDone();
+const BACKUP_LABELS={flats:'Flats',tenants:'Tenant records',billing:'Invoices',settings:'Settings',waterReadings:'Water readings',expenses:'Expenses',maintenance:'Maintenance requests',payments:'Payment records',moveouts:'Move-out settlements',auditLog:'Audit entries',documents:'Documents'};
+let fullRestoreRunning=false;
+let backupLinks=[];
+function releaseBackupLinks(){
+ for(const url of backupLinks) setTimeout(()=>URL.revokeObjectURL(url),60000);
+ backupLinks=[];
+}
+function backupObjectURL(payload){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(payload)],{type:'application/json'}));
+ backupLinks.push(url);return url;
+}
+function backupFilename(prefix='TMS_full_backup'){
+ return prefix+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
+}
+// Format v1 remains readable by earlier releases. CRC32 detects accidental corruption,
+// not deliberate tampering. Older v1 files have no checksum.
+const backupCRCTable=Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+function backupChecksum(p){
+ const bytes=new TextEncoder().encode(JSON.stringify({format:p.format,version:p.version,createdAt:p.createdAt,records:p.records}));
+ let crc=0xffffffff;
+ for(const byte of bytes)crc=backupCRCTable[(crc^byte)&255]^(crc>>>8);
+ return ((crc^0xffffffff)>>>0).toString(16).padStart(8,'0');
+}
+function makeBackup(records){
+ const payload={format:'TMS-Full-Backup',version:1,createdAt:new Date().toISOString(),records};
+ payload.integrity={algorithm:'CRC32',checksum:backupChecksum(payload)};
+ return payload;
+}
+// Read all stores in a single consistent snapshot; no writes or Safari-sensitive awaits inside the transaction.
+function readBackupSnapshot(){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(BACKUP_STORES,'readonly'),records={};
+  let error;tx.oncomplete=()=>resolve(records);tx.onabort=()=>reject(error||tx.error||new Error('Backup read failed'));
+  for(const st of BACKUP_STORES){
+   records[st]=[];
+   const req=tx.objectStore(st).getAll();req.onsuccess=()=>{records[st]=req.result};req.onerror=()=>{error=req.error};
+  }
  });
 }
+async function exportFullBackup(){
+ openModal('Download full backup',`<p class="ws-muted">All buildings, records and documents. This file contains private information and is not encrypted.</p>
+ <p id="backup-download-status" role="status">Preparing backup…</p>
+ <a id="backup-download-link" class="btn btn-primary btn-full" style="text-decoration:none" hidden>Download JSON backup</a>
+ <button class="btn btn-ghost btn-full" style="margin-top:8px" onclick="openFullRestore()">Restore a JSON backup instead</button>`);
+ const status=document.getElementById('backup-download-status'),link=document.getElementById('backup-download-link');
+ try{
+  const payload=makeBackup(await readBackupSnapshot());
+  if(!status.isConnected||!document.getElementById('modal').classList.contains('open'))return;
+  link.href=backupObjectURL(payload);link.download=backupFilename();link.hidden=false;
+  status.textContent='Backup ready. Tap Download JSON backup, then check Downloads in the Files app.';
+  link.onclick=()=>{status.textContent='Download requested. Verify that the JSON file appears in Files / Downloads.';markBackupDone().catch(console.warn)};
+ }catch(e){status.textContent='Backup could not be prepared: '+e.message;}
+}
 function validateBackup(p){
- if(p?.format!=='TMS-Full-Backup'||p.version!==1||!p.records||Object.keys(p.records).length!==BACKUP_STORES.length)throw new Error('Not a supported full TMS backup');
+ if(!p||p.format!=='TMS-Full-Backup')throw new Error('Select a TMS full JSON backup, not an Excel, settings or documents export.');
+ if(p.version!==1)throw new Error('Unsupported backup version. Use a compatible TMS release.');
+ if(!p.records||typeof p.records!=='object'||Array.isArray(p.records))throw new Error('Missing database records.');
+ if(Object.keys(p.records).length!==BACKUP_STORES.length||BACKUP_STORES.some(st=>!Object.prototype.hasOwnProperty.call(p.records,st)))throw new Error('Backup is incomplete or contains unsupported database stores.');
  for(const st of BACKUP_STORES){
-  const rows=p.records[st];if(!Array.isArray(rows))throw new Error('Missing backup store '+st);const seen=new Set();
-  for(const row of rows){if(!row||typeof row!=='object'||Array.isArray(row))throw new Error('Invalid record in '+st);const k=st==='settings'?row.key:row.id;if(st==='settings'?typeof k!=='string'||!k:!Number.isSafeInteger(k)||k<=0)throw new Error('Invalid record key in '+st);if(seen.has(k))throw new Error('Duplicate record key in '+st);seen.add(k);}
+  const rows=p.records[st];if(!Array.isArray(rows))throw new Error('Invalid backup store: '+BACKUP_LABELS[st]);const seen=new Set();
+  for(const row of rows){
+   if(!row||typeof row!=='object'||Array.isArray(row))throw new Error('Invalid record in '+BACKUP_LABELS[st]);
+   const k=st==='settings'?row.key:row.id;
+   if(st==='settings'?typeof k!=='string'||!k:!Number.isSafeInteger(k)||k<=0)throw new Error('Invalid record key in '+BACKUP_LABELS[st]);
+   if(seen.has(k))throw new Error('Duplicate record key in '+BACKUP_LABELS[st]);seen.add(k);
+   // Check fields that existing screens rely on; retain optional legacy fields unchanged.
+   if(st==='settings'&&!Object.prototype.hasOwnProperty.call(row,'value'))throw new Error('Setting without a value.');
+   if(st==='flats'&&(typeof row.block!=='string'||!['string','number'].includes(typeof row.flatNo)))throw new Error('Invalid flat record.');
+   if(st==='tenants'&&typeof row.name!=='string')throw new Error('Invalid tenant record.');
+   if(st==='billing'&&!validMonth(row.month))throw new Error('Invalid invoice month.');
+   if(st==='expenses'&&typeof row.month!=='string')throw new Error('Invalid expense month.');
+   if(st==='documents'&&(typeof row.name!=='string'||typeof row.data!=='string'||typeof row.mimeType!=='string'))throw new Error('Invalid document record.');
+  }
+ }
+ if(Object.prototype.hasOwnProperty.call(p,'integrity')){
+  if(p.integrity?.algorithm!=='CRC32'||p.integrity.checksum!==backupChecksum(p))throw new Error('Backup checksum failed. The file may be damaged or altered.');
  }
  return p.records;
 }
+function backupLinkWarnings(records){
+ const flats=new Set(records.flats.map(r=>r.id)),tenants=new Set(records.tenants.map(r=>r.id)),bills=new Set(records.billing.map(r=>r.id));
+ const count=records.tenants.filter(r=>!r.movedOut&&!flats.has(r.flatId)).length+
+ records.billing.filter(r=>!flats.has(r.flatId)).length+
+ records.payments.filter(r=>!bills.has(r.billId)).length+
+ records.documents.filter(r=>r.tenantId!=null&&!tenants.has(r.tenantId)).length;
+ return count;
+}
+function openFullRestore(){
+ openModal('Restore full JSON backup',`<p class="ws-muted">Choose the full JSON backup from your iPhone Files app, iCloud Drive or computer. It will be validated before any changes.</p>
+ <div class="fg"><label class="fl" for="restore-full-file">Select backup file (.json)</label>
+ <input type="file" class="fc" id="restore-full-file" onchange="restoreFullBackup(this)" style="width:100%;min-height:44px;font-size:16px"></div>
+ <p class="ws-muted">The file chooser accepts all file types to avoid iOS filtering issues; only valid full TMS JSON backups can be restored.</p>
+ <p class="ws-error" id="restore-file-error" role="alert"></p>
+ <button class="btn btn-ghost btn-full" onclick="openBackupSettings()">Back to backup settings</button>`);
+}
+function readBackupFile(file){
+ if(typeof file.text==='function')return file.text();
+ return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error||new Error('Cannot read file'));reader.readAsText(file)});
+}
 async function restoreFullBackup(input){
  const file=input.files?.[0];input.value='';if(!file)return;
+ const error=document.getElementById('restore-file-error');input.disabled=true;error.textContent='Checking backup…';
  try{
-  const parsed=JSON.parse(await file.text());
+  const raw=(await readBackupFile(file)).replace(/^\uFEFF/,'');
+  let parsed;try{parsed=JSON.parse(raw)}catch(_){throw new Error('Invalid or incomplete JSON file. Download a fresh full backup.')}
   const records=validateBackup(parsed);
-  wsRestoreReview(file,parsed,records);
- }catch(e){toast('Restore rejected: '+e.message)}
+  if(input.isConnected&&document.getElementById('modal').classList.contains('open'))wsRestoreReview(file,parsed,records);
+ }catch(e){error.textContent='Restore rejected: '+e.message}
+ finally{input.disabled=false;}
+}
+// Queue the complete replacement from an IndexedDB request callback, without any
+// external promises or user interaction inside the transaction (important on Safari).
+// The safety snapshot must still match the database, including changes from other tabs.
+function replaceBackupAtomically(records,safetyRecords){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(BACKUP_STORES,'readwrite');let failure,remaining=BACKUP_STORES.length;
+  const current={};
+  tx.oncomplete=()=>resolve();
+  tx.onabort=()=>reject(failure||tx.error||new Error('Restore transaction aborted'));
+  function abort(err){failure=err;try{tx.abort()}catch(_){reject(err)}}
+  function watch(req){req.onerror=()=>{failure=req.error||new Error('Database write failed')};return req;}
+  function replaceAll(){
+   try{
+    if(BACKUP_STORES.some(st=>JSON.stringify(current[st])!==JSON.stringify(safetyRecords[st])))throw new Error('Local data changed after the safety backup. Prepare and save a fresh safety backup.');
+    for(const st of BACKUP_STORES){
+     const store=tx.objectStore(st);watch(store.clear());
+     for(const row of records[st])watch(store.add(row));
+    }
+   }catch(e){abort(e)}
+  }
+  for(const st of BACKUP_STORES){
+   const req=watch(tx.objectStore(st).getAll());
+   req.onsuccess=()=>{current[st]=req.result;if(--remaining===0)replaceAll()};
+  }
+ });
+}
+function backupHistoryDate(){
+ try{return localStorage.getItem('tms_last_full_restore')||''}catch(_){return ''}
 }
 
 async function checkBackupReminder(){
@@ -4024,13 +4158,18 @@ async function openBackupSettings(){
   const lastStr = await getSetting('lastBackup','');
   const lastFmt = lastStr ? new Date(lastStr).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) : 'Never';
 
+  const restoreStamp=backupHistoryDate();
   openModal('💾 Backup & Restore',`
     <div style="background:var(--purple-lt);border-radius:9px;padding:11px 13px;margin-bottom:14px;font-size:12px;color:var(--purple)">
-      <b>Last backup:</b> ${lastFmt}
+      <b>Last backup download requested:</b> ${esc(lastFmt)}<br>
+      <b>Last full restore on this device:</b> ${restoreStamp?esc(new Date(restoreStamp).toLocaleString('en-IN')):'Never'}
     </div>
-
+    <div class="sh"><span class="st">Full database · all buildings</span></div>
+    <button class="btn btn-primary btn-full" onclick="exportFullBackup()">💾 Download full backup (JSON)</button>
+    <button class="btn btn-purple btn-full" style="margin-top:8px" onclick="openFullRestore()">📥 Restore / Import full backup (JSON)</button>
+    <p class="ws-muted" style="margin:10px 0">Includes documents, payment history and settings. Restore replaces all local database records. Keep your JSON file private; it is not encrypted. Device PIN and browser preferences are not included.</p>
     <div class="setting-item">
-      <label class="setting-label">🔔 Auto-remind every</label>
+      <label class="setting-label" for="bk-freq">🔔 Auto-remind every</label>
       <select class="fc" id="bk-freq">
         <option value="0"  ${freq==='0'?'selected':''}>Disabled</option>
         <option value="1"  ${freq==='1'?'selected':''}>Every day</option>
@@ -4039,32 +4178,19 @@ async function openBackupSettings(){
         <option value="14" ${freq==='14'?'selected':''}>Every 2 weeks</option>
         <option value="30" ${freq==='30'?'selected':''}>Every month</option>
       </select>
-      <div style="font-size:11px;color:var(--gray-400);margin-top:5px">A reminder bar appears at the top of the app when a backup is due</div>
     </div>
-
-    <button class="btn btn-purple btn-full" onclick="saveBackupFreq()">💾 Save</button>
-
+    <button class="btn btn-ghost btn-full" onclick="saveBackupFreq()">Save reminder schedule</button>
     <div style="margin-top:16px;border-top:1px solid var(--gray-100);padding-top:14px">
-      <div class="sh" style="margin-bottom:10px"><span class="st">Manual Backup & Restore</span></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px">
-        <button class="btn btn-primary btn-full" onclick="exportFullBackup()">💾 Full backup (JSON)</button>
-        <button class="btn btn-ghost btn-full" onclick="exportSettings()">⚙️ Export Settings</button>
-      </div>
+      <div class="sh"><span class="st">Other exports & imports</span></div>
+      <button class="btn btn-ghost btn-full" onclick="exportSettings()">⚙️ Export Settings</button>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:9px">
-        <button class="btn btn-ghost btn-full" style="color:var(--blue)" onclick="exportDocuments()">📁 Export Docs</button>
-        <button class="btn btn-ghost btn-full" style="color:var(--blue)" onclick="closeModal();document.getElementById('import-docs-file').click()">📂 Import Docs</button>
+        <button class="btn btn-ghost btn-full" onclick="exportDocuments()">📁 Export Docs</button>
+        <button class="btn btn-ghost btn-full" onclick="closeModal();document.getElementById('import-docs-file').click()">📂 Import Docs</button>
       </div>
-      <button class="btn btn-ghost btn-full" style="margin-top:9px;color:var(--purple)" onclick="closeModal();document.getElementById('restore-full-file').click()">📥 Restore full backup</button>
     </div>
-
-    <div style="margin-top:14px;background:var(--blue-lt);border-radius:9px;padding:11px 13px;font-size:12px;color:var(--blue)">
-      <b>💡 To back up to Google Drive or phone:</b><br>
-      1. Tap <b>Export Excel</b> above — file downloads to your device<br>
-      2. Open your Files / Google Drive app<br>
-      3. Move the downloaded file to your Drive or phone backup folder<br>
-      <div style="margin-top:6px;opacity:.8">Full JSON backup includes every database store, documents and payment history. Store it privately; it is not encrypted. Excel remains a report/import format.</div>
-    </div>
+    <p class="ws-muted" style="margin-top:12px">On iPhone, open Files → Downloads to locate the JSON backup. Move it to a private iCloud Drive or Google Drive folder for safekeeping. Excel import/export remains separate.</p>
   `);
+
 }
 
 async function saveBackupFreq(){
@@ -4392,8 +4518,9 @@ async function openPartialPayment(billId){
         <span>Total Due</span><b>₹${due.toLocaleString('en-IN')}</b>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:4px">
-        <span>Paid so far</span><span style="color:var(--green);font-weight:700">₹${totalPaid.toLocaleString('en-IN')}</span>
+        <span>Rent settled (cash + deposit)</span><span style="color:var(--green);font-weight:700">₹${totalPaid.toLocaleString('en-IN')}</span>
       </div>
+      ${money(bill.rentDepositApplied)>0?`<div class="bill-sub">Security deposit credit: ${depositAmountText(bill.rentDepositApplied)}</div>`:''}
       <div style="display:flex;justify-content:space-between;font-size:14px;font-weight:900;margin-top:6px;padding-top:6px;border-top:1px solid var(--blue)">
         <span>Remaining</span><span style="color:${remaining>0?'var(--red)':'var(--green)'}">₹${remaining.toLocaleString('en-IN')}</span>
       </div>
@@ -4423,6 +4550,33 @@ async function savePartialPayment(billId){
 // ═══════════════════════════════════════════
 // MOVE-OUT WORKFLOW
 // ═══════════════════════════════════════════
+let moveoutPreviewBills=[];
+function planMoveoutDeposit(bills,deposit,deductions){
+ let available=Math.max(0,money(deposit));const allocations=[];
+ const ordered=[...bills].sort((a,b)=>a.month.localeCompare(b.month)||a.id-b.id);
+ for(const kind of ['rent','water','elec']){
+  let left=money(Math.min(available,Math.max(0,money(deductions[kind]))));
+  for(const b of ordered){
+   if(left<=0)break;
+   const balance=kind==='rent'?rentBalance(b):utilityBalance(b,kind);
+   const amount=money(Math.min(balance,left));if(amount<=0)continue;
+   left=money(left-amount);available=money(available-amount);
+   allocations.push({billId:b.id,month:b.month,kind,amount});
+  }
+ }
+ return allocations;
+}
+function settlementRentCredits(m){
+ return Array.isArray(m.allocations)?m.allocations.filter(a=>a.kind==='rent'&&money(a.amount)>0):[];
+}
+async function settlementWithMonths(m){
+ if(!Array.isArray(m.allocations)||m.allocations.every(a=>validMonth(a.month)))return m;
+ const bills=await ga('billing'),byId=new Map(bills.map(b=>[b.id,b]));
+ return {...m,allocations:m.allocations.map(a=>{
+  const b=byId.get(a.billId);
+  return {...a,month:validMonth(a.month)?a.month:b&&b.flatId===m.flatId&&(b.tenantId==null||m.tenantId==null||b.tenantId===m.tenantId)?b.month:null};
+ })};
+}
 async function openMoveOutWizard(){
   const allFlats   = await ga('flats');
   const tenants    = await ga('tenants');
@@ -4445,7 +4599,7 @@ async function openMoveOutWizard(){
 }
 
 async function loadMoveOutDetails(flatId){
-  flatId=parseInt(flatId);if(!flatId)return;
+  flatId=parseInt(flatId);if(!flatId){moveoutPreviewBills=[];const el=document.getElementById('mo-details');if(el)el.innerHTML='';return;}
   const fl      = await g('flats',flatId);
   const ten     = (await ga('tenants')).find(t=>t.flatId===flatId&&!t.movedOut);
   const bills   = await ga('billing');
@@ -4475,7 +4629,8 @@ async function loadMoveOutDetails(flatId){
   const refund     = deposit - autoDeduct;
 
   const el=document.getElementById('mo-details');
-  if(!el)return;
+  if(!el||Number(document.getElementById('mo-flat')?.value)!==flatId)return;
+  moveoutPreviewBills=own;
 
   function deductRow(label, amt, editable=false, id='', hint=''){
     if(amt===0&&!editable) return'';
@@ -4524,6 +4679,7 @@ async function loadMoveOutDetails(flatId){
       <div style="font-size:11px;color:var(--gray-500);margin-top:3px">Total Dues ₹${autoDeduct.toLocaleString('en-IN')} − Security Deposit ₹${deposit.toLocaleString('en-IN')}</div>
     </div>
 
+    <div id="mo-credit-preview" style="margin-bottom:12px"></div>
     <div class="fg"><label class="fl">Move-Out Date</label>
       <input class="fc" id="mo-date" type="date" value="${localDate()}"></div>
     <div class="fg"><label class="fl">Notes</label>
@@ -4554,6 +4710,15 @@ function recalcMoRefund(depositOverride){
   if(refLbl) {refLbl.textContent=label;refLbl.style.color=color;}
   if(box)    box.style.background=bg;
   if(subEl)  subEl.textContent=`Total Dues ₹${totalDed.toLocaleString('en-IN')} − Security Deposit ₹${dep.toLocaleString('en-IN')}`;
+  const preview=document.getElementById('mo-credit-preview');
+  if(preview){
+   const rent=money(document.getElementById('mo-rent-due')?.value),plan=planMoveoutDeposit(moveoutPreviewBills,dep,{rent}),applied=money(plan.reduce((n,a)=>n+a.amount,0));
+   preview.innerHTML=rent>0?`<div class="sh"><span class="st">Rent adjusted from security deposit</span></div><div style="background:var(--purple-lt);border-radius:9px;padding:10px 12px;font-size:12px;color:var(--purple)">
+   ${plan.map(a=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0"><span>${esc(wsPeriod(a.month)||a.month)} · Invoice #${a.billId}</span><b>${depositAmountText(a.amount)}</b></div>`).join('')}
+   <div style="margin-top:6px;font-weight:800">Total deposit adjustment: ${depositAmountText(applied)}</div>
+   ${rent>applied?`<div style="color:var(--red);margin-top:5px">${depositAmountText(rent-applied)} remains outstanding (not covered by deposit).</div>`:''}
+   <div style="margin-top:6px">Oldest outstanding rental month first. No cash payment will be recorded.</div></div>`:'';
+  }
 }
 
 function calcMoRefund(deposit){ recalcMoRefund(deposit); } // legacy alias
@@ -4575,21 +4740,30 @@ async function processMoveOut(flatId,deposit){
  const actualRent=money(own.reduce((sum,b)=>sum+rentBalance(b),0)),actualWater=money(own.reduce((sum,b)=>sum+utilityBalance(b,'water'),0)),actualElec=money(own.reduce((sum,b)=>sum+utilityBalance(b,'elec'),0));
  if(rentDue>actualRent||waterDue>actualWater||elecDue>actualElec){toast('Deductions exceed outstanding invoice charges');return}
  const dep=money(ten.deposit),ded=money(painting+rentDue+waterDue+elecDue+other),refund=money(dep-ded);
+ const planned=planMoveoutDeposit(own,dep,{rent:rentDue,water:waterDue,elec:elecDue});
  const reason=[['Pending rent',rentDue],['Water',waterDue],['Electricity',elecDue],['Painting & cleaning',painting],['Other',other]].filter(([,v])=>v>0).map(([k,v])=>k+' ₹'+v.toLocaleString('en-IN')).join(' + ');
- showConfirm('Confirm Move-Out',`${ten.name}: ${refund>=0?'refund due':'tenant owes'} ₹${Math.abs(refund).toLocaleString('en-IN')}. Deposit is applied to rent, water, electricity, then other deductions. No cash refund is marked paid.`,()=>guarded(async()=>{
+ showConfirm('Confirm Move-Out',`${ten.name}: ${refund>=0?'refund due':'tenant owes'} ₹${Math.abs(refund).toLocaleString('en-IN')}. Rent deposit credit: ${depositAmountText(planned.filter(a=>a.kind==='rent').reduce((s,a)=>s+a.amount,0))}. Deposit is applied oldest rent first, then water, electricity and other deductions. No cash refund is marked paid.`,()=>guarded(async()=>{
   const day=await getSetting('rentDueDay','1');
   const saved=await atomic(['flats','tenants','billing','moveouts','auditLog'],async a=>{
-   const fresh=await a.get('tenants',ten.id),flat=await a.get('flats',flatId);if(!fresh||fresh.movedOut||money(fresh.deposit)!==dep)throw new Error('Tenancy changed; reopen settlement');
+   const fresh=await a.get('tenants',ten.id),flat=await a.get('flats',flatId);if(!fresh||!flat||fresh.movedOut||fresh.flatId!==flatId||money(fresh.deposit)!==dep)throw new Error('Tenancy changed; reopen settlement');
    const all=await a.all('tenants'),bills=(await a.all('billing')).filter(b=>billBelongs(b,fresh,all)).sort((x,y)=>x.month.localeCompare(y.month));
    const nowR=money(bills.reduce((v,b)=>v+rentBalance(b),0)),nowW=money(bills.reduce((v,b)=>v+utilityBalance(b,'water'),0)),nowE=money(bills.reduce((v,b)=>v+utilityBalance(b,'elec'),0));
    if(nowR!==actualRent||nowW!==actualWater||nowE!==actualElec)throw new Error('Invoice balances changed; reopen settlement');
-   let available=dep;const allocations=[];
-   for(const [kind,wanted] of [['rent',rentDue],['water',waterDue],['elec',elecDue]]){
-    let left=Math.min(available,wanted);for(const b of bills){if(left<=0)break;const bal=kind==='rent'?rentBalance(b):utilityBalance(b,kind),amt=money(Math.min(bal,left));if(amt<=0)continue;b[kind+'DepositApplied']=money(money(b[kind+'DepositApplied'])+amt);left=money(left-amt);available=money(available-amt);allocations.push({billId:b.id,kind,amount:amt});await a.put('billing',normalizeBill(b,day));}
+   if(!bills.some(b=>b.month===date.slice(0,7))||bills.some(b=>b.month>date.slice(0,7)))throw new Error('Rental periods changed; reopen settlement');
+   const allocations=planMoveoutDeposit(bills,dep,{rent:rentDue,water:waterDue,elec:elecDue});
+   if(JSON.stringify(allocations)!==JSON.stringify(planned))throw new Error('Invoice allocation changed; reopen settlement');
+   const byId=new Map(bills.map(b=>[b.id,b])),changed=new Set();
+   for(const allocation of allocations){
+    const {billId,kind,amount}=allocation,b=byId.get(billId);
+    b[kind+'DepositApplied']=money(money(b[kind+'DepositApplied'])+amount);
+    // An identified legacy invoice stays linked to the vacating tenant after handover.
+    if(b.tenantId==null){b.tenantId=fresh.id;b.tenantName=fresh.name;}
+    b.updatedAt=new Date().toISOString();changed.add(billId);
    }
+   for(const id of changed)await a.put('billing',normalizeBill(byId.get(id),day));
    const record={flatId,tenantId:fresh.id,tenantName:fresh.name,tenantPhone:fresh.phone||'',tenantEmail:fresh.email||'',persons:fresh.persons||0,monthlyRent:money(fresh.rent),moveInDate:fresh.moveIn,agreementDur:fresh.agreementDur,agreementEnd:fresh.agreementEnd,noticePeriod:fresh.noticePeriod,tenantRemarks:fresh.remarks,flatNo:flat.flatNo,block:flat.block,deposit:dep,deductions:ded,deductionReason:reason,refund,refundStatus:'Due / not paid',moveOutDate:date,notes,currentMonthRent:0,painting,rentDue,waterDue,elecDue,other,allocations,createdAt:new Date().toISOString()};
    const id=await a.add('moveouts',record);await a.put('tenants',{...fresh,movedOut:true,moveOutDate:date,updatedAt:new Date().toISOString()});await a.put('flats',{...flat,status:'Vacant',updatedAt:new Date().toISOString()});await a.add('auditLog',{ts:new Date().toISOString(),action:'settlement',entity:'tenant',entityId:fresh.id,details:{moveoutId:id,allocations,refund}});return {...record,id};
-  });toast('✅ Move-out recorded; refund is due, not paid');closeModal();renderDash();renderFlats();renderTenants();showMoveOutReport(saved)
+  });toast('✅ Move-out recorded; refund is due, not paid');closeModal();renderDash();renderFlats();renderTenants();renderBilling();showMoveOutReport(saved)
  }),'Move Out','🚪');
 }
 
@@ -4619,6 +4793,15 @@ function moveOutStatement(m,society){
     ['result',!Number.isFinite(refund)?'Settlement balance unavailable':refund>0?'Refund to Tenant':refund<0?'Amount to be paid by Tenant':'No Refund Due',amount(m.refund)]
   ];
   if(m.refundStatus)rows.push(['row','Refund Status',m.refundStatus]);
+  const credits=settlementRentCredits(m),adjusted=money(credits.reduce((n,a)=>n+a.amount,0)),rentDed=money(m.rentDue)+money(m.currentMonthRent);
+  if(credits.length){
+   rows.push(['section','Rent adjusted with security deposit (non-cash)']);
+   for(const a of credits)rows.push(['row',validMonth(a.month)?wsPeriod(a.month):'Invoice #'+a.billId,amount(a.amount)]);
+   rows.push(['total','Total rent deposit credit',amount(adjusted)]);
+   if(rentDed>adjusted)rows.push(['row','Rent deduction not covered by deposit',amount(rentDed-adjusted)]);
+  }else if(rentDed>0){
+   rows.push(['section','Rent deposit adjustment'],['note',Array.isArray(m.allocations)?'No rent invoice credit was applied from the available deposit.':'Legacy settlement: month-wise invoice allocation was not recorded. Verify the original invoices before making any correction.']);
+  }
   // Old records may contain an aggregate deduction without itemised fields.
   if(m.deductionReason && !deductions.length)rows.push(['section','Deduction details'],['note',m.deductionReason]);
   if(m.notes)rows.push(['section','Notes'],['note',m.notes]);
@@ -4629,7 +4812,7 @@ function showMoveOutReport(m){return _showMoveOutReportAsync(m).catch(e=>{consol
 
 async function _showMoveOutReportAsync(m){
   const society=await getSetting('society','Society Management');
-  const report=moveOutStatement(m,society);
+  const report=moveOutStatement(await settlementWithMonths(m),society);
   const rows=report.rows.map(([kind,label,value])=>{
     if(kind==='section')return `<div class="mo-section">${esc(label)}</div>`;
     if(kind==='note')return `<div class="mo-note">${esc(label)}</div>`;
@@ -4797,6 +4980,10 @@ async function sendMoveOutWA(m){
   if(m.waterDue>0)  lines.push(`💧 Water Bill Pending  : −₹${m.waterDue.toLocaleString('en-IN')}`);
   if(m.elecDue>0)   lines.push(`⚡ Electricity Pending  : −₹${m.elecDue.toLocaleString('en-IN')}`);
   if(m.other>0)     lines.push(`🔧 Other Deductions    : −₹${m.other.toLocaleString('en-IN')}`);
+  const credits=settlementRentCredits(await settlementWithMonths(m));
+  if(credits.length){
+   lines.push('', '*Rent adjusted with security deposit (non-cash):*',...credits.map(a=>`${validMonth(a.month)?wsPeriod(a.month):'Invoice #'+a.billId}: ${depositAmountText(a.amount)}`),`Total rent deposit credit: ${depositAmountText(credits.reduce((n,a)=>n+a.amount,0))}`);
+  }
   lines.push(
     `────────────────────`,
     `*${(m.refund||0)>0?'Refund to You':(m.refund||0)<0?'Amount to be Paid by You':'No Refund'} : ₹${Math.abs(m.refund||0).toLocaleString('en-IN')}*`,
@@ -5368,11 +5555,12 @@ async function openDriveBackupSettings(){
       <b>Best way to back up to Google Drive:</b>
     </div>
     <div style="background:var(--gray-50);border-radius:9px;padding:12px 14px;margin-bottom:14px;font-size:12px;color:var(--gray-700);line-height:2">
-      <div>1️⃣ Click <b>Export Excel</b> below to download your data</div>
+      <div>1️⃣ Tap <b>Full backup (JSON)</b> below to download your data</div>
       <div>2️⃣ Open <b>drive.google.com</b> and upload the file</div>
       <div>3️⃣ Or save it directly into your <b>Google Drive desktop folder</b> if you have Drive for Desktop installed</div>
     </div>
     <button class="btn btn-primary btn-full" onclick="exportFullBackup()" style="margin-bottom:9px">💾 Full backup (JSON)</button>
+    <button class="btn btn-purple btn-full" onclick="openFullRestore()" style="margin-bottom:9px">📥 Restore full backup (JSON)</button>
     <button class="btn btn-teal btn-full" onclick="window.open('https://drive.google.com','_blank')" style="margin-bottom:9px">🌐 Open Google Drive</button>
     <button class="btn btn-ghost btn-full" onclick="closeModal();openBackupSettings()">⚙️ Backup Schedule Settings</button>
   `);
@@ -5415,7 +5603,7 @@ async function viewFlatLedger(flatId){
     </div>`:''}
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px">
       <div class="scard"><div class="snum" style="font-size:13px;color:var(--gray-600)">₹${totalDue.toLocaleString('en-IN')}</div><div class="slbl">Total Due</div></div>
-      <div class="scard"><div class="snum" style="font-size:13px;color:var(--green)">₹${totalPaid.toLocaleString('en-IN')}</div><div class="slbl">Total Paid</div></div>
+      <div class="scard"><div class="snum" style="font-size:13px;color:var(--green)">₹${totalPaid.toLocaleString('en-IN')}</div><div class="slbl">Total settled (cash + deposit)</div></div>
       <div class="scard"><div class="snum" style="font-size:13px;color:${totalBalance>0?'var(--red)':'var(--green)'}">₹${Math.abs(totalBalance).toLocaleString('en-IN')}</div><div class="slbl">${totalBalance>0?'Outstanding':'Advance'}</div></div>
     </div>
     <div class="rtable"><table>
@@ -5428,8 +5616,9 @@ async function viewFlatLedger(flatId){
           <td>${b.elecAmount?`<span style="color:${b.elecStatus==='Paid'?'var(--amber)':'var(--gray-500)'}">₹${parseFloat(b.elecAmount).toLocaleString('en-IN')} ${b.elecStatus==='Paid'?'✓':'⏳'}</span>`:'-'}</td>
           <td style="color:var(--green);font-weight:700">₹${paid.toLocaleString('en-IN')}</td>
           <td style="color:${balance>0?'var(--red)':'var(--green)'};font-weight:700">${balance>0?'-':''}₹${Math.abs(balance).toLocaleString('en-IN')}</td>
-          <td><span class="badge ${b.rentStatus==='Paid'?'bg-green':b.rentStatus==='Overdue'?'bg-red':'bg-yellow'}" style="font-size:10px">${esc(b.rentStatus)}</span></td>
+          <td>${depositRentBadge(b)}</td>
         </tr>
+        ${money(b.rentDepositApplied)>0?`<tr><td colspan="7" style="color:var(--purple);font-size:11px">Rent security deposit credit: ${depositAmountText(b.rentDepositApplied)} · Rent cash: ${depositAmountText(b.rentPaid)}</td></tr>`:''}
         ${partials.length?`<tr style="background:var(--gray-50)"><td colspan="7" style="font-size:11px;color:var(--gray-500);padding:3px 8px">
           Partial payments: ${partials.map(p=>`₹${p.amount.toLocaleString('en-IN')} on ${esc(p.date)}`).join(' · ')}
         </td></tr>`:''}
@@ -5665,8 +5854,10 @@ async function runBulkPaid(){
 async function viewPaymentHistory(billId){
   const bill=await g('billing',billId);
   const allPay=(await ga('payments')).filter(p=>p.billId===billId).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
-  const fl=await g('flats',bill?.flatId);
-  openModal(`💳 Payment History — ${bill?.month}`,`
+  if(!bill)return toast('Invoice not found');
+  const fl=await g('flats',bill.flatId);
+  const settlements=(await ga('moveouts')).filter(m=>m.flatId===bill.flatId&&settlementRentCredits(m).some(a=>a.billId===billId));
+  openModal(`💳 Payments & credits — ${esc(bill.month)}`,`
     <div style="font-size:13px;font-weight:700;color:var(--gray-600);margin-bottom:10px">${esc(fl?.block||'')}—${esc(fl?.flatNo||'')} · Rent Due: ₹${(parseFloat(bill?.rentDue)||0).toLocaleString('en-IN')}</div>
     ${allPay.length===0?`<div style="text-align:center;padding:20px;color:var(--gray-400)">No itemized payment records (legacy aggregate may still exist)</div>`:''}
     ${allPay.map((p,i)=>`
@@ -5678,9 +5869,16 @@ async function viewPaymentHistory(billId){
         <div style="font-size:14px;font-weight:800;color:var(--green)">+₹${(parseFloat(p.amount)||0).toLocaleString('en-IN')}</div>
       </div>`).join('')}
     <div style="display:flex;justify-content:space-between;padding:8px;background:var(--blue-lt);border-radius:7px;font-size:13px;font-weight:700;margin-top:4px">
-      <span>Total Paid</span>
-      <span style="color:var(--green)">₹${bill?cashCollected(bill).toLocaleString('en-IN'):'0'}</span>
+      <span>Total cash received (incl. utilities)</span>
+      <span style="color:var(--green)">${depositAmountText(cashCollected(bill))}</span>
     </div>
+    <div class="ws-review" style="margin-top:12px"><dl>
+      <dt>Rent cash received</dt><dd>${depositAmountText(bill.rentPaid)}</dd>
+      <dt>Rent adjusted with security deposit</dt><dd>${depositAmountText(bill.rentDepositApplied)}</dd>
+      <dt>Rent outstanding</dt><dd>${depositAmountText(rentBalance(bill))}</dd>
+    </dl><div style="margin-top:8px">${depositRentBadge(bill)}</div></div>
+    ${settlements.map(m=>`<div style="margin-top:8px;padding:9px;background:var(--purple-lt);border-radius:8px"><b>Move-out on ${esc(m.moveOutDate)}</b> · ${depositAmountText(settlementRentCredits(m).filter(a=>a.billId===billId).reduce((n,a)=>n+a.amount,0))}<button class="btn btn-sm btn-ghost btn-full" onclick="sendSavedMoveout(${Number(m.id)},'view')">View settlement statement</button></div>`).join('')}
+    ${money(bill.rentDepositApplied)>0&&!settlements.length?'<p class="ws-muted">Existing deposit credit; linked settlement details are not available in this database.</p>':''}
   `);
 }
 
@@ -6001,7 +6199,9 @@ const wsRoutes=[
  ['Outstanding dues','Reports · overdue rent across periods','unpaid pending aging balance debt','showReport("outstanding")'],
  ['Renewals due','Tenants · sort by agreement end','expiry expired leases agreement','wsOpenRenewals()'],
  ['Move-out history','Tenants · settlement reports and refunds','vacated pdf deposit refund print share','viewMoveOutHistory()'],
- ['Backup & Restore','Data · export or restore a full JSON backup','download import data json transfer','openBackupSettings()'],
+ ['Download full backup','Data · all buildings and documents (JSON)','download export data json transfer','exportFullBackup()'],
+ ['Restore full backup','Data · import a full JSON backup','restore import data json transfer','openFullRestore()'],
+ ['Backup & Restore Settings','Data · reminder and backup history','backup schedule history','openBackupSettings()'],
  ['Maintenance requests','Operations · view and update requests','complaints repair tasks','viewMaintenance()'],
  ['Add an expense','Operations · log a building cost','bill vendor spending','openAddExpense()'],
  ['Data health','Data · read-only integrity checks','duplicate orphan audit integrity','wsDataHealth()'],
@@ -6162,28 +6362,64 @@ async function wsOpenRent(id){
 function wsRestoreReview(file,parsed,records){
  const created=typeof parsed.createdAt==='string'?new Date(parsed.createdAt):null;
  const stamp=created&&!Number.isNaN(created.getTime())?created.toLocaleString('en-IN'):'Date not recorded';
+ const warnings=backupLinkWarnings(records);
+ const total=BACKUP_STORES.reduce((n,st)=>n+records[st].length,0);
  openModal('Review full backup',`
- <section class="ws-review"><p class="ws-muted">${esc(file.name)} · ${esc(stamp)}</p>
- <dl><dt>Flats</dt><dd>${records.flats.length}</dd><dt>Tenant records</dt><dd>${records.tenants.length}</dd>
- <dt>Invoices</dt><dd>${records.billing.length}</dd><dt>Payment records</dt><dd>${records.payments.length}</dd><dt>Documents</dt><dd>${records.documents.length}</dd></dl>
- <p class="ws-warning" style="margin-top:12px">Restore replaces the data in this browser. It does not merge records. Back up this browser first and verify the downloaded file in Files.</p>
- <button class="btn btn-ghost btn-full" onclick="exportFullBackup()">Download a backup of this browser</button>
- <div class="fg"><label for="ws-restore-check"><input type="checkbox" id="ws-restore-check"> I understand that this will replace my local records.</label></div>
+ <section class="ws-review"><p class="ws-muted" style="overflow-wrap:anywhere">${esc(file.name)} · ${esc(stamp)} · Format v1</p>
+ <p class="ws-muted">${parsed.integrity?'Checksum verified (CRC32).':'Legacy backup: structure validated, no checksum available.'}</p>
+ <div class="rtable"><table><thead><tr><th>Record type</th><th style="text-align:right">Current</th><th style="text-align:right">Backup</th></tr></thead>
+ <tbody>${BACKUP_STORES.map(st=>`<tr><td>${BACKUP_LABELS[st]}</td><td id="restore-count-${st}" style="text-align:right">—</td><td style="text-align:right">${records[st].length}</td></tr>`).join('')}
+ <tr><th>Total</th><th id="restore-count-total" style="text-align:right">—</th><th style="text-align:right">${total}</th></tr></tbody></table></div>
+ ${warnings?`<p class="ws-warning">This backup has ${warnings} potentially missing record links. Existing historical records will be kept as supplied. Review Data Health after restoring.</p>`:''}
+ ${total===0?'<p class="ws-warning">This backup is empty. Restoring it will erase all local database records.</p>':''}
+ <p class="ws-warning" style="margin-top:12px">Restore replaces all database records in this browser. It does not merge. Save a safety copy of the existing database first.</p>
+ <p id="ws-safety-status" role="status">Preparing current database safety copy…</p>
+ <a id="ws-safety-download" class="btn btn-primary btn-full" style="text-decoration:none" hidden>Download pre-restore safety backup</a>
+ <button id="ws-safety-refresh" class="btn btn-ghost btn-full">Prepare a fresh safety backup</button>
+ <div class="fg"><label for="ws-safety-check"><input type="checkbox" id="ws-safety-check" disabled> I have saved and verified the safety JSON file.</label></div>
+ <div class="fg"><label for="ws-restore-check"><input type="checkbox" id="ws-restore-check" disabled> I understand this replaces all local database records.</label></div>
  <p class="ws-error" id="ws-restore-error" role="alert"></p>
- <button id="ws-restore-run" class="btn btn-red btn-full" disabled>Replace local records</button>
- <button class="btn btn-ghost btn-full" onclick="closeModal()">Cancel</button></section>`);
- const check=document.getElementById('ws-restore-check'),button=document.getElementById('ws-restore-run'),error=document.getElementById('ws-restore-error');
- check.onchange=()=>{button.disabled=!check.checked};
+ <button id="ws-restore-run" class="btn btn-red btn-full" disabled>Restore full backup</button>
+ <button id="ws-restore-cancel" class="btn btn-ghost btn-full" onclick="closeModal()">Cancel</button></section>`);
+ const check=document.getElementById('ws-restore-check'),saved=document.getElementById('ws-safety-check'),button=document.getElementById('ws-restore-run'),error=document.getElementById('ws-restore-error'),status=document.getElementById('ws-safety-status'),link=document.getElementById('ws-safety-download'),fresh=document.getElementById('ws-safety-refresh'),cancel=document.getElementById('ws-restore-cancel');
+ let safetyRecords=null,downloadRequested=false;
+ const sync=()=>{button.disabled=fullRestoreRunning||!safetyRecords||!downloadRequested||!saved.checked||!check.checked};
+ check.onchange=saved.onchange=sync;
+ async function prepare(){
+  fresh.disabled=true;link.hidden=true;link.removeAttribute('href');downloadRequested=false;safetyRecords=null;
+  saved.checked=check.checked=false;saved.disabled=check.disabled=true;sync();
+  status.textContent='Preparing current database safety copy…';error.textContent='';
+  try{
+   const snapshot=await readBackupSnapshot(),payload=makeBackup(snapshot);
+   if(!status.isConnected||!document.getElementById('modal').classList.contains('open'))return;
+   safetyRecords=snapshot;
+   for(const st of BACKUP_STORES)document.getElementById('restore-count-'+st).textContent=snapshot[st].length;
+   document.getElementById('restore-count-total').textContent=BACKUP_STORES.reduce((n,st)=>n+snapshot[st].length,0);
+   if(link.dataset.url){const oldURL=link.dataset.url;setTimeout(()=>URL.revokeObjectURL(oldURL),60000);}
+   link.href=backupObjectURL(payload);link.dataset.url=link.href;link.download=backupFilename('TMS_pre_restore_safety');
+   link.hidden=false;status.textContent='Tap Download, then confirm that the safety JSON is saved in Files / Downloads.';
+  }catch(e){error.textContent='Safety copy could not be prepared: '+e.message}
+  finally{fresh.disabled=false;}
+ }
+ fresh.onclick=prepare;
+ link.onclick=()=>{downloadRequested=true;saved.disabled=check.disabled=false;status.textContent='Safety download requested. Check the file before confirming.';sync()};
  button.onclick=async()=>{
-  if(button.disabled||!check.checked)return;
+  if(button.disabled||!saved.checked||!check.checked)return;
   if(mutationBusy){error.textContent='Another update is in progress. Please try again.';return;}
-  mutationBusy=true;button.disabled=true;check.disabled=true;error.textContent='';
-  try{await atomic(BACKUP_STORES,async a=>{for(const st of BACKUP_STORES){await a.clear(st);for(const row of records[st])await a.put(st,row)}});}
-  catch(e){error.textContent='Restore did not finish. No database changes were committed.';console.error(e);return;}
-  finally{mutationBusy=false;check.disabled=false;button.disabled=!check.checked;}
-  activeBuilding='All';updateBuildingBar();closeModal();refresh();checkBackupReminder();
-  toast('Full database restored in this browser');
+  mutationBusy=fullRestoreRunning=true;button.disabled=check.disabled=saved.disabled=fresh.disabled=cancel.disabled=true;link.hidden=true;error.textContent='';
+  status.textContent='Restoring all database stores… Keep this page open.';
+  try{await replaceBackupAtomically(records,safetyRecords);}
+  catch(e){
+   error.textContent='Restore failed; no database changes committed. '+e.message;
+   status.textContent='Prepare and verify a fresh safety backup before retrying.';
+   safetyRecords=null;downloadRequested=false;saved.checked=check.checked=false;fresh.disabled=cancel.disabled=false;
+   console.error(e);return;
+  }finally{mutationBusy=fullRestoreRunning=false;}
+  try{localStorage.setItem('tms_last_full_restore',new Date().toISOString())}catch(_){}
+  activeBuilding='All';closeModal();gotoTab('dash');updateBuildingBar();checkBackupReminder();
+  toast('✅ Full database restored successfully');
  };
+ prepare();
 }
 async function wsDataHealth(){
  const request=(tx,store)=>new Promise((resolve,reject)=>{
