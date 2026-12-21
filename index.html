@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#1a3a5c">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#102f27">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="TMS">
-<title>Tenant Management System</title>
+<meta name="apple-mobile-web-app-title" content="APR Residency">
+<title>APR Residency · Property Workspace</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -308,19 +308,88 @@ textarea.fc{resize:vertical;min-height:72px}
   #modal.open #mo-report-content{page:moveout;border:0!important;padding:0!important;border-radius:0!important;color:#172033!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 
+/* APR Workspace: additive styling for the existing app */
+:root{--paper:#fff;--shell:#f1f5f3;--ink:#112620;--muted:#49625a;--line:#dce7e1;--accent:#096953;--accent-wash:#e6f4ee;--strong:#103b30;--sh:0 1px 2px #1235240d;--r:17px}
+body.dark{--paper:#172922;--shell:#0e1b17;--ink:#ecf7ef;--muted:#abc5b9;--line:#30473d;--accent:#83dbc0;--accent-wash:#274c40;--strong:#102d24}
+html,body{background:var(--shell);color:var(--ink)}
+body{height:100%;height:100dvh}
+#hdr,body.dark #hdr{gap:10px;background:#102f27;color:#fff;box-shadow:none;border-bottom:1px solid #527267;padding:max(10px,env(safe-area-inset-top)) max(13px,env(safe-area-inset-right)) 10px max(13px,env(safe-area-inset-left))}
+.brand-lockup{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.brand-mark{display:grid;place-items:center;flex:0 0 34px;height:34px;border:1px solid #9ee2c28a;border-radius:11px;background:#1e5140;color:#e0ffec;font-size:11px;font-weight:900;letter-spacing:.5px}
+#hdr h1{font-size:16px;line-height:1.15;letter-spacing:-.3px}#hdr .sub{color:#ddf0e6;opacity:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:11px}
+.hbtn{border-radius:11px;width:44px;height:44px;font-size:16px;flex:0 0 44px}.hbtns{gap:5px}
+#bldg-bar,body.dark #bldg-bar{background:#1b4338}#bldg-bar-label{color:#e3fbee}#bldg-bar-clear{min-height:34px}
+#main{min-height:0;padding-bottom:22px;scrollbar-gutter:stable}
+.pg{width:min(100%,1150px);margin-inline:auto;padding:18px 16px 38px}
+#bnav,body.dark #bnav{position:static;flex-shrink:0;background:var(--paper);border-top:1px solid var(--line);box-shadow:0 -5px 25px #193b2708}
+.ni{min-height:56px;justify-content:center;color:var(--muted);gap:2px}
+.ni.active{color:var(--accent);background:var(--accent-wash);box-shadow:inset 0 3px var(--accent)}
+.ni .lbl{font-size:10px;text-transform:none;letter-spacing:.15px}.ni .ico{font-size:19px}
+#fab{bottom:calc(70px + env(safe-area-inset-bottom));background:var(--strong);right:max(16px,env(safe-area-inset-right));box-shadow:0 5px 15px #15372d55}
+.card,.scard,.mcard,.setting-item,.acct-card,.mnav,body.dark .card,body.dark .scard,body.dark .mcard,body.dark .setting-item,body.dark .acct-card,body.dark .mnav{background:var(--paper);border:1px solid var(--line)}
+.scard{cursor:default;min-width:0}.snum{overflow-wrap:anywhere}
+.btn,.chip,.mnav button,.mclose{min-height:44px}.mnav button,.mclose{min-width:44px}
+input.fc,select.fc,textarea.fc,.srch input{font-size:16px;min-height:46px}
+.cact{gap:5px}.cact .btn{min-height:40px}.chip{box-shadow:none}
+.msh{overscroll-behavior:contain;max-height:92vh;max-height:92dvh}
+:focus-visible{outline:3px solid #1aa380;outline-offset:2px}
+#toast{bottom:calc(66px + env(safe-area-inset-bottom));max-width:calc(100vw - 28px);white-space:normal}
+.ws-intro{display:flex;align-items:end;justify-content:space-between;gap:10px;margin-bottom:13px}
+.ws-kicker{text-transform:uppercase;font-size:11px;font-weight:850;letter-spacing:1.45px;color:var(--accent)}
+.ws-intro h2,.ws-heading{letter-spacing:-.85px;font-size:clamp(23px,5vw,36px);line-height:1.12;margin:4px 0;color:var(--ink)}
+.ws-heading{margin:0 0 12px}.ws-muted{color:var(--muted);font-size:13px;line-height:1.4}
+.ws-scope{flex-shrink:0;border:1px solid var(--line);background:var(--paper);color:var(--ink);max-width:42%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;display:block}
+.ws-hero{border-radius:22px;padding:18px;background:radial-gradient(circle at 96% 0,#276d54 0,transparent 55%),linear-gradient(135deg,#10372d,#112d29);color:#fff;box-shadow:0 7px 20px #15372d24}
+.ws-hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.ws-hero-caption{font-size:12px;font-weight:700;color:#cce9dc}
+.ws-hero-money{font-size:clamp(25px,6vw,41px);letter-spacing:-.7px;font-weight:850;margin:5px 0;overflow-wrap:anywhere}
+.ws-hero button{background:#ffffff16;color:#fff;border:1px solid #ffffff50;white-space:nowrap}
+.ws-progress{background:#ffffff32;height:8px;width:100%;border-radius:20px;overflow:hidden;margin:13px 0 6px}
+.ws-progress>div{height:100%;background:#8be8ba;border-radius:20px}
+.ws-actions,.ws-metrics,.ws-panes{display:grid;gap:9px;margin-top:12px}
+.ws-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ws-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ws-action,.ws-metric,.ws-row,.ws-result,.ws-seg button{appearance:none;text-align:left;font:inherit;cursor:pointer;color:var(--ink);border:1px solid var(--line);background:var(--paper);border-radius:14px;padding:11px;min-height:44px}
+.ws-action{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:800}
+.ws-icon{display:grid;place-items:center;width:29px;height:29px;flex:0 0 29px;background:var(--accent-wash);border-radius:8px;font-size:14px}
+.ws-metric strong{display:block;font-size:clamp(15px,4vw,23px);letter-spacing:-.3px;overflow-wrap:anywhere}.ws-metric span{font-size:11px;color:var(--muted);display:block;margin-top:3px;font-weight:650}
+.ws-panel{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:14px;min-width:0}
+.ws-panel h3{font-size:16px;margin-bottom:4px}.ws-panel .ws-muted{margin-bottom:9px}
+.ws-row,.ws-result{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin:5px 0;min-height:50px}
+.ws-row strong,.ws-result strong{display:block;font-size:13px;overflow-wrap:anywhere}.ws-row small,.ws-result small{display:block;margin-top:2px;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.ws-row b{flex-shrink:0;color:var(--accent);font-size:12px}.ws-result b{font-size:12px;color:var(--accent)}
+.ws-list{list-style:none}.ws-list li{margin:0}
+.ws-local{margin:15px 0 8px;text-align:center;color:var(--muted);font-size:11px}
+.ws-more-search{position:sticky;top:0;padding-bottom:10px;background:var(--shell);z-index:2}
+.ws-more-search .srch,.ws-bill-controls .srch{margin-bottom:4px}
+.ws-bill-controls{margin:8px 0 10px}.ws-bill-controls .srch{display:flex}
+.ws-date-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:5px}.ws-date-row .fc{width:auto;max-width:100%}
+.ws-payment dl,.ws-review dl{display:grid;grid-template-columns:1fr auto;gap:7px 10px;font-size:13px;margin-top:8px}
+.ws-payment dd,.ws-review dd{text-align:right;font-weight:750}.ws-payment .fg,.ws-review .fg{margin-top:12px}
+.ws-seg{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:12px 0}
+.ws-seg button[aria-pressed=true]{background:var(--accent-wash);border-color:var(--accent);color:var(--accent);font-weight:800}
+.ws-error{color:var(--red);font-size:13px;min-height:18px;margin:5px 0}.ws-warning{padding:10px;border-radius:10px;background:var(--amber-lt);color:var(--amber);font-size:13px}
+.ws-review .btn{margin-top:8px}.ws-review dt{overflow-wrap:anywhere}.ws-metrics,.ws-hero,.ws-actions,.ws-panel{min-width:0}
+#ws-more-empty{margin:12px 0}.ws-more-section[hidden],.ws-more-card[hidden]{display:none!important}
+@media(min-width:760px){.pg{padding:24px 30px 40px}.ws-actions{grid-template-columns:repeat(4,minmax(0,1fr))}.ws-panes{grid-template-columns:1.12fr 1fr}.ws-hero{padding:23px}.ws-panel{padding:17px}.ws-actions,.ws-metrics,.ws-panes{gap:13px}.ws-meta-heading{display:grid;gap:6px}.cact .btn{min-height:36px}#bnav{justify-content:center}.ni{flex:0 1 130px}}
+@media(max-width:360px){.pg{padding-inline:10px}.hbtns{gap:2px}.brand-mark{display:none}.ws-metric{padding:8px}.ws-hero button{padding-inline:7px}.ws-row{padding:8px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
+@media print{#bnav,#fab{display:none!important}}
+#toast{pointer-events:none}
+.mov:not(.open),#cdialog:not(.open){visibility:hidden}
+
 </style>
 </head>
 <body>
 
 <div id="hdr">
-  <div style="min-width:0;flex:1">
-    <h1>🏢 Tenant Management System</h1>
-    <div class="sub" id="hdr-sub">Loading…</div>
+  <div class="brand-lockup">
+    <div class="brand-mark" aria-hidden="true">APR</div>
+    <div style="min-width:0"><h1>APR Residency</h1><div class="sub" id="hdr-sub">Loading workspace…</div></div>
   </div>
   <div class="hbtns">
-    <button class="hbtn" onclick="openBuildingPicker()" title="Switch Building" id="bldg-btn">🏗</button>
-    <button class="hbtn" onclick="toggleDarkMode()" title="Dark Mode" id="dark-btn">🌙</button>
-    <button class="hbtn" onclick="exportExcel()" title="Export Excel">📊</button>
+    <button class="hbtn" onclick="wsFind()" title="Find (Ctrl or ⌘ + K)" aria-label="Find in workspace" id="ws-find-button">⌕</button>
+    <button class="hbtn" onclick="openBuildingPicker()" aria-label="Switch building" title="Switch Building" id="bldg-btn">🏗</button>
+    <button class="hbtn" onclick="toggleDarkMode()" aria-label="Toggle dark mode" title="Dark Mode" id="dark-btn">🌙</button>
   </div>
 </div>
 
@@ -334,13 +403,13 @@ textarea.fc{resize:vertical;min-height:72px}
 <div id="backup-bar" style="display:none;background:#7c3aed;color:white;padding:7px 14px;flex-shrink:0;align-items:center;justify-content:space-between;gap:8px">
   <span id="backup-bar-label" style="font-size:12px;font-weight:700;flex:1"></span>
   <button onclick="exportFullBackup()" style="background:rgba(255,255,255,.2);border:none;color:white;font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;cursor:pointer;white-space:nowrap;flex-shrink:0">💾 Backup Now</button>
-  <button onclick="dismissBackupBar()" style="background:none;border:none;color:rgba(255,255,255,.7);font-size:16px;cursor:pointer;padding:0 2px;flex-shrink:0">✕</button>
+  <button onclick="dismissBackupBar()" style="background:none;border:none;color:rgba(255,255,255,.7);font-size:16px;cursor:pointer;padding:0 2px;flex-shrink:0" aria-label="Dismiss backup reminder">✕</button>
 </div>
 
-<div id="main">
+<main id="main">
   <div class="pg active" id="pg-dash"><div id="dash-content"></div></div>
-  <div class="pg" id="pg-flats">
-    <div class="srch"><span class="srch-ico">🔍</span><input placeholder="Search by flat, block, floor…" oninput="renderFlats(this.value)" id="flat-srch"></div>
+  <div class="pg" id="pg-flats"><h2 class="ws-heading">Buildings & flats</h2>
+    <div class="srch"><span class="srch-ico">🔍</span><input placeholder="Search by flat, block, floor…" oninput="renderFlats(this.value)" id="flat-srch" aria-label="Search flats"></div>
     <div class="chips" id="flat-chips">
       <button class="chip active" onclick="setFlatFilter('All','flat-chips',this);renderFlats()">All</button>
       <button class="chip" onclick="setFlatFilter('Occupied','flat-chips',this);renderFlats()">🟢 Occupied</button>
@@ -349,14 +418,25 @@ textarea.fc{resize:vertical;min-height:72px}
     <div id="flats-list"></div>
   </div>
   <div class="pg" id="pg-tenants">
-    <div class="srch"><span class="srch-ico">🔍</span><input placeholder="Search tenants…" oninput="renderTenants(this.value)" id="ten-srch"></div>
+    <h2 class="ws-heading">Tenant directory</h2>
+    <div class="srch"><span class="srch-ico" aria-hidden="true">⌕</span><input type="search" placeholder="Search name, phone, building or flat…" oninput="renderTenants()" id="ten-srch" aria-label="Search tenants"></div>
+    <div class="ws-date-row" style="margin:0 0 12px">
+     <select id="ten-status" class="fc" aria-label="Agreement status" onchange="renderTenants()"><option value="all">All active tenants</option><option value="renew">Renewal attention</option></select>
+     <select id="ten-sort" class="fc" aria-label="Sort tenants" onchange="renderTenants()"><option value="name">Name A–Z</option><option value="flat">By building &amp; flat</option><option value="expiry">Earliest agreement end</option></select>
+     <span id="ws-ten-count" class="ws-muted" role="status"></span>
+    </div>
     <div id="tenants-list"></div>
   </div>
   <div class="pg" id="pg-billing">
+    <h2 class="ws-heading">Rent & billing</h2>
     <div class="mnav">
-      <button onclick="chMonth(-1)">‹</button>
-      <span class="mlbl" id="mlbl"></span>
-      <button onclick="chMonth(1)">›</button>
+      <button onclick="chMonth(-1)" aria-label="Previous rent period">‹</button>
+      <span class="mlbl" id="mlbl" aria-live="polite"></span>
+      <button onclick="chMonth(1)" aria-label="Next rent period">›</button>
+    </div>
+    <div class="ws-bill-controls">
+      <div class="srch"><span class="srch-ico" aria-hidden="true">⌕</span><input type="search" id="bill-srch" aria-label="Search invoices" placeholder="Search tenant, building or flat…" oninput="renderBilling()"></div>
+      <div class="ws-date-row"><input class="fc" id="ws-bill-month" type="month" aria-label="Rent period" onchange="wsSetMonth(this.value,'All',document.getElementById('bill-srch').value)"><button class="btn btn-ghost" onclick="wsCurrentBilling()">This month</button><span class="ws-muted" id="ws-bill-count" role="status"></span></div>
     </div>
     <div class="chips" id="bill-chips">
       <button class="chip active" onclick="setBillFilter('All',this)">All</button>
@@ -372,6 +452,9 @@ textarea.fc{resize:vertical;min-height:72px}
     <div id="bill-list"></div>
   </div>
   <div class="pg" id="pg-more">
+    <h2 class="ws-heading">Tools & reports</h2>
+    <div class="ws-more-search"><div class="srch"><span class="srch-ico" aria-hidden="true">⌕</span><input type="search" id="ws-more-filter" aria-label="Filter tools" placeholder="Find a tool, e.g. PDF, Expenses, Backup…" oninput="wsMoreFilter(this.value)"></div>
+    <p id="ws-more-count" class="ws-muted" role="status"></p><p id="ws-more-empty" class="ws-muted" hidden>No matching tools. Try a different search.</p></div>
     <div class="sh"><span class="st">Actions</span></div>
     <div class="more-grid" id="more-actions">
       <div class="mcard" onclick="doMarkPaid()"><div class="mico">✅</div><div class="mtxt">Mark as Paid</div><div class="msub">Update rent status</div></div>
@@ -429,6 +512,7 @@ textarea.fc{resize:vertical;min-height:72px}
       <div class="mcard" onclick="openSettings()"><div class="mico">⚙️</div><div class="mtxt">Settings</div><div class="msub">Society, WA, accounts</div></div>
       <div class="mcard" onclick="openPinSettings()"><div class="mico">🔐</div><div class="mtxt">App Lock</div><div class="msub">PIN protection</div></div>
       <div class="mcard" onclick="openNotificationSettings()"><div class="mico">🔔</div><div class="mtxt">Notifications</div><div class="msub">Reminders & alerts</div></div>
+      <div class="mcard" onclick="wsDataHealth()"><div class="mico">✓</div><div class="mtxt">Data Health</div><div class="msub">Read-only checks for duplicates and missing links</div></div>
       <div class="mcard" onclick="openBackupSettings()"><div class="mico">💾</div><div class="mtxt">Backup & Restore</div><div class="msub">Schedule, export, import</div></div>
       <div class="mcard" onclick="openDriveBackupSettings()"><div class="mico">☁️</div><div class="mtxt">Drive Backup</div><div class="msub">Google Drive sync</div></div>
       <div class="mcard" onclick="exportExcel()"><div class="mico">📊</div><div class="mtxt">Export Excel</div><div class="msub">Download all data</div></div>
@@ -441,29 +525,29 @@ textarea.fc{resize:vertical;min-height:72px}
     <input type="file" id="restore-full-file" accept=".json" style="display:none" onchange="restoreFullBackup(this)">
     <input type="file" id="import-docs-file" accept=".json" style="display:none" onchange="importDocuments(this)">
   </div>
-</div>
+</main>
 
-<nav id="bnav">
-  <button class="ni active" onclick="gotoTab('dash')" id="ni-dash"><span class="ico">🏠</span><span class="lbl">Home</span></button>
+<nav id="bnav" aria-label="Main navigation">
+  <button class="ni active" onclick="gotoTab('dash')" id="ni-dash" aria-current="page"><span class="ico">🏠</span><span class="lbl">Home</span></button>
   <button class="ni" onclick="gotoTab('flats')" id="ni-flats"><span class="ico">🏗</span><span class="lbl">Buildings</span></button>
   <button class="ni" onclick="gotoTab('tenants')" id="ni-tenants"><span class="ico">👤</span><span class="lbl">Tenants</span></button>
   <button class="ni" onclick="gotoTab('billing')" id="ni-billing"><span class="ico">💰<span class="nbadge" id="b-badge"></span></span><span class="lbl">Billing</span></button>
-  <button class="ni" onclick="gotoTab('more')" id="ni-more"><span class="ico">⚡</span><span class="lbl">More</span></button>
+  <button class="ni" onclick="gotoTab('more')" id="ni-more"><span class="ico">⚡</span><span class="lbl">Tools</span></button>
 </nav>
 
-<button id="fab" onclick="openAdd()">＋</button>
+<button id="fab" aria-label="Add a flat" onclick="openAdd()">＋</button>
 
 <!-- Modal -->
-<div class="mov" id="modal" onclick="if(event.target===this)closeModal()">
+<div class="mov" id="modal" role="dialog" aria-modal="true" aria-labelledby="mtitle" onclick="if(event.target===this)closeModal()">
   <div class="msh">
     <div class="mhandle"></div>
-    <div class="mhdr"><span class="mtitle" id="mtitle"></span><button class="mclose" onclick="closeModal()">✕</button></div>
+    <div class="mhdr"><span class="mtitle" id="mtitle"></span><button class="mclose" aria-label="Close dialog" onclick="closeModal()">✕</button></div>
     <div class="mbody" id="mbody"></div>
   </div>
 </div>
 
 <!-- Confirm -->
-<div id="cdialog">
+<div id="cdialog" role="alertdialog" aria-modal="true" aria-labelledby="ctitle" aria-describedby="cmsg">
   <div class="cbox">
     <div class="cico" id="cico">⚠️</div>
     <div class="ctitle" id="ctitle"></div>
@@ -475,7 +559,7 @@ textarea.fc{resize:vertical;min-height:72px}
   </div>
 </div>
 
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 
 <!-- PIN Lock Screen -->
 <div id="pin-lock" class="hidden">
@@ -734,9 +818,14 @@ async function openBuildingPicker(){
 // ═══════════════════════════════════════════
 function gotoTab(t){
   document.querySelectorAll('.pg').forEach(p=>p.classList.remove('active'));
-  document.querySelectorAll('.ni').forEach(n=>n.classList.remove('active'));
+  document.querySelectorAll('.ni').forEach(n=>{n.classList.remove('active');n.removeAttribute('aria-current')});
   document.getElementById('pg-'+t).classList.add('active');
   document.getElementById('ni-'+t).classList.add('active');
+  document.getElementById('ni-'+t).setAttribute('aria-current','page');
+  const add=document.getElementById('fab');
+  const label={dash:'Add a flat',flats:'Add a flat',tenants:'Add a tenant',billing:'Create an invoice',more:'Open settings'}[t];
+  add.setAttribute('aria-label',label);add.title=label;
+  if(tab!==t)document.getElementById('main').scrollTop=0;
   tab=t;
   refresh();
 }
@@ -821,17 +910,36 @@ async function settleRent(billId,account,date){const b=await g('billing',billId)
 
 function esc(s){return s==null?'':String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500)}
-function openModal(title,html){document.getElementById('mtitle').textContent=title;document.getElementById('mbody').innerHTML=html;document.getElementById('modal').classList.add('open')}
-function closeModal(){document.getElementById('modal').classList.remove('open');editId=null}
+let wsReturnFocus=null;
+function wsModalState(){
+ const modal=document.getElementById('modal'),confirm=document.getElementById('cdialog');
+ const modalOpen=modal.classList.contains('open'),confirmOpen=confirm.classList.contains('open');
+ for(const id of ['hdr','main','bnav','fab','bldg-bar','backup-bar'])document.getElementById(id).inert=modalOpen||confirmOpen;
+ modal.inert=confirmOpen;
+}
+function openModal(title,html){
+ const modal=document.getElementById('modal');
+ if(!modal.classList.contains('open'))wsReturnFocus=document.activeElement;
+ document.getElementById('mtitle').textContent=title;document.getElementById('mbody').innerHTML=html;
+ modal.classList.add('open');wsModalState();
+ modal.querySelector('.msh').scrollTop=0;
+ if(document.getElementById('pin-lock').classList.contains('hidden'))modal.querySelector('.mclose').focus({preventScroll:true});
+}
+function closeModal(){
+ const modal=document.getElementById('modal'),wasOpen=modal.classList.contains('open');
+ modal.classList.remove('open');editId=null;wsModalState();
+ if(wasOpen&&wsReturnFocus?.isConnected)wsReturnFocus.focus({preventScroll:true});
+ if(wasOpen)wsReturnFocus=null;
+}
 function showConfirm(title,msg,fn,label='Delete',ico='🗑️'){
   document.getElementById('ctitle').textContent=title;
   document.getElementById('cmsg').textContent=msg;
   document.getElementById('cico').textContent=ico;
   document.getElementById('cok').textContent=label;
   confirmFn=fn;
-  document.getElementById('cdialog').classList.add('open');
+  document.getElementById('cdialog').classList.add('open');wsModalState();document.querySelector('#cdialog .btn-ghost').focus();
 }
-function closeConfirm(){document.getElementById('cdialog').classList.remove('open');confirmFn=null}
+function closeConfirm(){document.getElementById('cdialog').classList.remove('open');confirmFn=null;wsModalState();if(document.getElementById('modal').classList.contains('open'))document.querySelector('#modal .mclose').focus({preventScroll:true})}
 function runConfirm(){const fn=confirmFn;closeConfirm();if(fn)Promise.resolve().then(fn).catch(e=>{console.error(e);toast('⚠️ '+(e.message||'Operation failed'))})}
 
 function setFlatFilter(v,chipsId,el){
@@ -850,121 +958,6 @@ function setBillFilter(v,el){
 // ═══════════════════════════════════════════
 // DASHBOARD
 // ═══════════════════════════════════════════
-async function renderDash(){
-  const allFlats=await ga('flats');
-  const flats=filterByBuilding(allFlats); // apply building filter
-  const flatIds=buildingFlatIds(allFlats);
-
-  const tenants=await ga('tenants');
-  const bills=await ga('billing');
-  const settings={
-    society: await getSetting('society','Society Management'),
-    expiryDays: parseInt(await getSetting('expiryDays','60'))
-  };
-
-  // Scope tenants and bills to building
-  const scopedTenants=tenants.filter(t=>flatIds.has(t.flatId));
-  const scopedBills=bills.filter(b=>flatIds.has(b.flatId));
-
-  const total=flats.length, occ=flats.filter(f=>f.status==='Occupied').length, vac=flats.filter(f=>f.status==='Vacant').length;
-  const mk=monthKey();
-  const monthBills=scopedBills.filter(b=>b.month===mk);
-  const dueDay=await getSetting('rentDueDay','1');
-  const paid=monthBills.filter(b=>rentBalance(b)===0);
-  const pending=monthBills.filter(b=>rentBalance(b)>0);
-  const totalRent=monthBills.reduce((s,b)=>s+money(b.rentDue),0);
-  const collected=monthBills.reduce((s,b)=>s+money(b.rentPaid),0);
-  const pct=totalRent>0?Math.min(100,Math.round(collected/totalRent*100)):0;
-
-  // Expiring agreements
-  const today=new Date(); today.setHours(0,0,0,0);
-  const thresh=settings.expiryDays;
-  const expiring=scopedTenants.filter(t=>{
-    if(t.movedOut||!t.agreementEnd) return false;
-    const end=new Date(t.agreementEnd);
-    return (end-today)/86400000<=thresh;
-  });
-
-  // Overdue
-  const overdueBills=scopedBills.filter(b=>isOverdue(b,dueDay));
-
-  // Expenses for current month
-  const allExpenses=await ga('expenses');
-  const mkExp=monthKey();
-  const monthExpenses=allExpenses.filter(e=>e.month===mkExp&&(activeBuilding==='All'||e.building===activeBuilding));
-  const totalExpenses=monthExpenses.reduce((s,e)=>s+e.amount,0);
-
-  // Update nav badge
-  const bb=document.getElementById('b-badge');
-  bb.textContent=pending.length;
-  bb.style.display=pending.length>0?'':'none';
-
-  const bldgLabel=activeBuilding==='All'?settings.society:`${settings.society} · ${activeBuilding}`;
-  document.getElementById('hdr-sub').textContent=`${esc(bldgLabel)} · ${monthLabel()}`;
-
-  let over2=[];
-  for(const b of overdueBills.slice(0,5)){
-    const fl=allFlats.find(f=>f.id===b.flatId);
-    over2.push(`<div class="card"><div class="cb crow"><div class="cavatar" style="background:var(--red);font-size:12px">⚠</div><div class="cinfo"><div class="cname">${esc(fl?fl.flatNo:'?')} (${esc(fl?fl.block:'')})</div><div class="csub">${esc(b.month)}</div></div><div class="cright"><span class="badge bg-red">${esc(b.rentStatus)}</span><div style="font-size:12px;font-weight:700;margin-top:3px">₹${rentBalance(b).toLocaleString('en-IN')}</div></div></div></div>`);
-  }
-
-  let exp2=[];
-  for(const t of expiring.slice(0,5)){
-    const fl=allFlats.find(f=>f.id===t.flatId);
-    const end=new Date(t.agreementEnd);
-    const days=Math.ceil((end-today)/86400000);
-    exp2.push(`<div class="card"><div class="cb crow"><div class="cavatar" style="background:var(--amber);font-size:12px">${days<0?'❌':'⚠'}</div><div class="cinfo"><div class="cname">${esc(t.name)}</div><div class="csub">${esc(fl?`${fl.flatNo} (${fl.block})`:'')}</div></div><div class="cright"><span class="badge ${days<0?'bg-red':'bg-yellow'}">${days<0?'Expired':days+'d left'}</span></div></div></div>`);
-  }
-
-  document.getElementById('dash-content').innerHTML=`
-    <div class="banner" style="background:linear-gradient(135deg,var(--primary),#2563a8)">
-      <h2>💼 ${monthLabel()}</h2>
-      <p>${esc(bldgLabel)}</p>
-      <div class="big">₹${collected.toLocaleString('en-IN')}</div>
-      <div class="sm">collected of ₹${totalRent.toLocaleString('en-IN')} total</div>
-      <div class="pbar"><div class="pfill" style="width:${pct}%"></div></div>
-      <div style="font-size:11px;opacity:.7;margin-top:4px">${pct}% · ${paid.length}/${monthBills.length} invoices settled</div>
-    </div>
-    <div class="srow">
-      <div class="scard" onclick="gotoTab('flats')"><div class="snum" style="color:var(--blue)">${total}</div><div class="slbl">Total Flats</div></div>
-      <div class="scard" onclick="gotoTab('flats')"><div class="snum" style="color:var(--green)">${occ}</div><div class="slbl">Occupied</div></div>
-      <div class="scard" onclick="gotoTab('flats')"><div class="snum" style="color:var(--gray-500)">${vac}</div><div class="slbl">Vacant</div></div>
-    </div>
-    <div class="srow">
-      <div class="scard" onclick="gotoTab('billing')"><div class="snum" style="color:var(--green)">${paid.length}</div><div class="slbl">Paid</div></div>
-      <div class="scard" onclick="gotoTab('billing')"><div class="snum" style="color:var(--red)">${pending.length}</div><div class="slbl">Unsettled invoices</div></div>
-      <div class="scard" onclick="gotoTab('tenants')"><div class="snum" style="color:var(--amber)">${expiring.length}</div><div class="slbl">Expiring</div></div>
-    </div>
-    ${overdueBills.length>0?`<div class="sh"><span class="st">⚠ Overdue / Pending Rents</span></div>${over2.join('')}${overdueBills.length>5?`<div style="text-align:center;font-size:12px;color:var(--gray-400);padding:4px">+${overdueBills.length-5} more — check Billing tab</div>`:''}`:''}
-    ${expiring.length>0?`<div class="sh" style="margin-top:${overdueBills.length>0?12:0}px"><span class="st">📅 Agreement Expirations</span></div>${exp2.join('')}`:''}
-    ${monthExpenses.length>0?`
-    <div class="sh" style="margin-top:12px">
-      <span class="st">🧾 Expenses — ${monthLabel()}</span>
-      <button class="btn btn-sm btn-ghost" style="font-size:11px" onclick="viewExpenses()">View All ›</button>
-    </div>
-    <div class="card"><div class="cb">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <span style="font-size:13px;font-weight:700;color:var(--red)">₹${totalExpenses.toLocaleString('en-IN')} spent</span>
-        <span style="font-size:11px;color:var(--gray-400)">${monthExpenses.length} entries</span>
-      </div>
-      ${[...new Set(monthExpenses.map(e=>e.category))].slice(0,5).map(cat=>{
-        const amt=monthExpenses.filter(e=>e.category===cat).reduce((s,e)=>s+e.amount,0);
-        const m=getCatMeta(cat);
-        return`<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--gray-100)">
-          <span style="font-size:15px">${m.icon}</span>
-          <span style="font-size:12px;flex:1;color:var(--gray-700)">${esc(cat)}</span>
-          <span style="font-size:12px;font-weight:700;color:var(--red)">₹${amt.toLocaleString('en-IN')}</span>
-        </div>`;
-      }).join('')}
-    </div></div>`:''}
-    ${total===0?`<div class="empty"><div class="eico">🏗</div><div class="etitle">${activeBuilding==='All'?'Welcome to TMS!':'No flats in '+activeBuilding}</div><div class="esub">${activeBuilding==='All'?'Start by adding your buildings & flats':'Try selecting a different building'}</div></div>`:''}
-    <div style="text-align:center;padding:20px 0 6px;font-size:11px;color:var(--gray-400)">
-      Built by <span style="font-weight:800;color:var(--blue)">⚡ ASAP Automations</span><br>
-      <span style="font-size:10px">Tenant Management System v2.1.1 · settlement PDF fix</span>
-    </div>
-  `;
-}
-
 // ═══════════════════════════════════════════
 // FLATS (BUILDINGS)
 // ═══════════════════════════════════════════
@@ -1192,25 +1185,32 @@ async function deleteFlat(id,name){
 // ═══════════════════════════════════════════
 // TENANTS
 // ═══════════════════════════════════════════
-async function renderTenants(query=''){
-  const q=query||document.getElementById('ten-srch')?.value||'';
-  let allTenants=await ga('tenants');
-  const allFlats=await ga('flats');
+let wsTenantRun=0;
+async function renderTenants(){
+  const run=++wsTenantRun,q=document.getElementById('ten-srch').value,scope=activeBuilding;
+  const mode=document.getElementById('ten-status').value,sort=document.getElementById('ten-sort').value;
+  const [allTenants,allFlats,lead]=await Promise.all([ga('tenants'),ga('flats'),getSetting('expiryDays','60')]);
+  if(run!==wsTenantRun||scope!==activeBuilding)return;
+  const map=new Map(allFlats.map(f=>[f.id,f])),cutoff=wsRenewCutoff(lead);
   const flatIds=buildingFlatIds(allFlats); // building scope
 
   // Filter tenants by building scope; moved-out tenants live in Vacated Tenants history, not here
   let tenants=allTenants.filter(t=>flatIds.has(t.flatId)&&!t.movedOut);
-  if(q) tenants=tenants.filter(t=>`${t.name} ${t.phone} ${t.email}`.toLowerCase().includes(q.toLowerCase()));
+  if(q.trim()) tenants=tenants.filter(t=>wsMatches([t.name,t.phone,t.email,wsFlat(map.get(t.flatId))].join(' '),q));
+  if(mode==='renew')tenants=tenants.filter(t=>validDate(t.agreementEnd)&&t.agreementEnd<=cutoff);
+  const compare=(a,b)=>String(a??'').localeCompare(String(b??''),'en',{numeric:true,sensitivity:'base'});
+  tenants.sort((a,b)=>(sort==='flat'?compare(wsFlat(map.get(a.flatId)),wsFlat(map.get(b.flatId))):sort==='expiry'?compare(a.agreementEnd||'9999',b.agreementEnd||'9999'):0)||compare(a.name,b.name)||a.id-b.id);
+  document.getElementById('ws-ten-count').textContent=tenants.length+' tenant'+(tenants.length===1?'':'s');
 
   const el=document.getElementById('tenants-list');
   if(!tenants.length){
     const noneAtAll=allTenants.length===0;
-    el.innerHTML=`<div class="empty"><div class="eico">👤</div><div class="etitle">${noneAtAll?'No tenants yet':activeBuilding!=='All'&&!q?'No tenants in '+activeBuilding:'No results'}</div><div class="esub">${noneAtAll?'Tap + to register a tenant':activeBuilding!=='All'&&!q?'Try a different building':'Try a different search'}</div></div>`;return;
+    el.innerHTML=`<div class="empty"><div class="eico">👤</div><div class="etitle">${noneAtAll?'No tenants yet':mode==='renew'?'No matching renewals':activeBuilding!=='All'&&!q?'No tenants in '+esc(activeBuilding):'No results'}</div><div class="esub">${noneAtAll?'Tap + to register a tenant':activeBuilding!=='All'&&!q?'Try a different building':'Try a different search'}</div></div>`;return;
   }
   const today=new Date();today.setHours(0,0,0,0);
   el.innerHTML=tenants.map(t=>{
     const fl=allFlats.find(f=>f.id===t.flatId);
-    const ini=t.name.trim().split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2);
+    const ini=String(t.name??'').trim().split(/\s+/).map(w=>w[0]).join('').toUpperCase().slice(0,2);
     const end=t.agreementEnd?new Date(t.agreementEnd):null;
     const days=end?Math.ceil((end-today)/86400000):null;
     const stBadge=days===null?'':`<span class="badge ${days<0?'bg-red':days<=30?'bg-yellow':'bg-green'}">${days<0?'Expired':days<=30?days+'d left':'Active'}</span>`;
@@ -1457,12 +1457,15 @@ function collectionEntries(bills,payments){
  }
  return rows;
 }
+let wsBillingRun=0;
 async function renderBilling(){
- const mk=monthKey(),day=await getSetting('rentDueDay','1');
+ const run=++wsBillingRun,scope=activeBuilding,mk=monthKey(),filter=billFilter,query=document.getElementById('bill-srch').value;
+ const day=await getSetting('rentDueDay','1');
  const [allFlats,tenants,allBills,payments]=await Promise.all(['flats','tenants','billing','payments'].map(ga));
  const flats=filterByBuilding(allFlats),ids=new Set(flats.map(f=>f.id)),bills=allBills.filter(b=>ids.has(b.flatId)&&b.month===mk);
- if(mk!==monthKey())return;
+ if(run!==wsBillingRun||scope!==activeBuilding||mk!==monthKey())return;
  document.getElementById('mlbl').textContent=monthLabel()+' · Rent period';
+ document.getElementById('ws-bill-month').value=mk;
  const paid=bills.filter(b=>rentBalance(b)===0).length,unpaid=bills.filter(b=>rentBalance(b)>0).length,cash=bills.reduce((sum,b)=>sum+cashCollected(b),0);
  document.getElementById('bill-summary').innerHTML=`<div class="srow"><div class="scard"><div class="snum" style="color:var(--green)">${paid}</div><div class="slbl">Rent settled</div></div><div class="scard"><div class="snum" style="color:var(--red)">${unpaid}</div><div class="slbl">Rent outstanding</div></div><div class="scard"><div class="snum" style="font-size:14px">₹${money(cash).toLocaleString('en-IN')}</div><div class="slbl">Cash collected</div></div></div>`;
  const by=new Map();for(const p of collectionEntries(bills,payments)){const a=by.get(p.account)||{amount:0,count:0};a.amount=money(a.amount+p.amount);a.count++;by.set(p.account,a)}
@@ -1473,16 +1476,18 @@ async function renderBilling(){
   const related=bills.some(b=>billBelongs(b,t,tenants));
   if(!related)entries.push({bill:null,flat:flats.find(f=>f.id===t.flatId),ten:t});
  }
- entries=entries.filter(({bill:b})=>{switch(billFilter){case 'Paid':return !!b&&rentBalance(b)===0;case 'Pending':return !!b&&rentBalance(b)>0&&!isOverdue(b,day);case 'Overdue':return !!b&&isOverdue(b,day);case 'NoEntry':return !b;case 'WaterPending':return !!b&&utilityBalance(b,'water')>0;case 'ElecPending':return !!b&&utilityBalance(b,'elec')>0;default:return true}});
+ entries=entries.filter(({bill:b})=>{switch(filter){case 'Paid':return !!b&&rentBalance(b)===0;case 'Pending':return !!b&&rentBalance(b)>0&&!isOverdue(b,day);case 'Overdue':return !!b&&isOverdue(b,day);case 'NoEntry':return !b;case 'WaterPending':return !!b&&utilityBalance(b,'water')>0;case 'ElecPending':return !!b&&utilityBalance(b,'elec')>0;default:return true}});
+ if(query.trim())entries=entries.filter(e=>wsMatches([e.flat.block,e.flat.flatNo,e.flat.block+'-'+e.flat.flatNo,e.ten?.name,e.bill?.tenantName].join(' '),query));
+ document.getElementById('ws-bill-count').textContent=entries.length+' matching entr'+(entries.length===1?'y':'ies');
  entries.sort((a,b)=>String(a.flat.block+' '+a.flat.flatNo).localeCompare(String(b.flat.block+' '+b.flat.flatNo),undefined,{numeric:true}));
  if(!entries.length){document.getElementById('bill-list').innerHTML='<div class="empty"><div class="eico">💰</div><div class="etitle">No matching invoices</div></div>';return;}
  const fees=await Promise.all(entries.map(e=>e.bill?calcLateFee(e.bill):0));
- if(mk!==monthKey())return;
+ if(run!==wsBillingRun||scope!==activeBuilding||mk!==monthKey())return;
  document.getElementById('bill-list').innerHTML=entries.map(({bill:b,flat:f,ten},i)=>{
   const rentDue=b?money(b.rentDue):rentForStay(ten.rent,ten,mk),status=b?statusFor(b,day):'No Entry',remaining=b?rentBalance(b):rentDue,water=b?utilityBalance(b,'water'):0,elec=b?utilityBalance(b,'elec'):0;
   return `<div class="card"><div class="bill-row"><div><div class="cname">${esc(f.block)} — ${esc(f.flatNo)}</div><div class="bill-sub">${esc(ten?.name||b?.tenantName||'Unassigned tenancy')} · Rent due ₹${rentDue.toLocaleString('en-IN')}</div>${b?`<div class="bill-sub">Received ₹${cashCollected(b).toLocaleString('en-IN')} · Rent balance ₹${remaining.toLocaleString('en-IN')}</div>`:''}</div><div><span class="badge ${status==='Paid'?'bg-green':b&&isOverdue(b,day)?'bg-red':'bg-yellow'}">${status}</span></div></div>
   ${b?`<div class="util-row">${money(b.waterAmount)>0?`<span>💧 Balance ₹${water.toLocaleString('en-IN')}</span>`:''}${money(b.elecAmount)>0?`<span>⚡ Balance ₹${elec.toLocaleString('en-IN')}</span>`:''}${fees[i]>0?`<span style="color:var(--red)">⏰ Estimated late fee ₹${fees[i].toLocaleString('en-IN')} (not posted)</span>`:''}</div>`:''}
-  <div class="cact">${b?(remaining>0?`<button class="btn btn-sm btn-green" onclick="quickPaid(${f.id},0,'${mk}',${b.id})">✓ Pay rent balance</button><button class="btn btn-sm btn-ghost" onclick="openPartialPayment(${b.id})">⊹ Partial</button>`:''):`<button class="btn btn-sm btn-amber" onclick="openBillForTenancy(${f.id},${ten.id})">+ Create invoice</button>`}
+  <div class="cact">${b?(remaining>0?`<button class="btn btn-sm btn-green" onclick="wsOpenRent(${b.id})">Record rent</button>`:''):`<button class="btn btn-sm btn-amber" onclick="openBillForTenancy(${f.id},${ten.id})">+ Create invoice</button>`}
   ${b?`<button class="btn btn-sm btn-outline" onclick="editBill(${b.id})">✏️ Edit</button><button class="btn btn-sm btn-ghost" onclick="viewPaymentHistory(${b.id})">💳 Payments</button>`:''}
   ${b&&water>0?`<button class="btn btn-sm btn-teal" onclick="quickPayUtil(${b.id},'water')">💧 Pay water</button>`:''}${b&&elec>0?`<button class="btn btn-sm btn-amber" onclick="quickPayUtil(${b.id},'elec')">⚡ Pay elec</button>`:''}
   <button class="btn btn-sm btn-ghost" onclick="viewFlatLedger(${f.id})">📒 Flat ledger</button>
@@ -2485,7 +2490,7 @@ async function exportExcel(){
   XLSX.utils.book_append_sheet(wb,ws4,'Settings');
 
   // Vacated Tenants sheet
-  allMoveouts.sort((a,b)=>(b.moveOutDate||b.createdAt).localeCompare(a.moveOutDate||a.createdAt));
+  allMoveouts.sort((a,b)=>String(b.moveOutDate||b.createdAt||'').localeCompare(String(a.moveOutDate||a.createdAt||'')));
   const moRows=allMoveouts.map(m=>({
     'Block':m.block||'','Flat No':m.flatNo||'','Tenant Name':m.tenantName||'',
     'Phone':m.tenantPhone||'','Email':m.tenantEmail||'','Persons':m.persons||0,
@@ -3976,22 +3981,20 @@ function validateBackup(p){
 async function restoreFullBackup(input){
  const file=input.files?.[0];input.value='';if(!file)return;
  try{
-  const records=validateBackup(JSON.parse(await file.text()));
-  showConfirm('Replace local database?',`Replace ALL local database stores with this backup (${records.flats.length} flats, ${records.billing.length} invoices). Export a fresh backup first. This is not a merge.`,()=>guarded(async()=>{
-   await atomic(BACKUP_STORES,async a=>{for(const st of BACKUP_STORES){await a.clear(st);for(const row of records[st])await a.put(st,row)}});
-   closeModal();toast('✅ Full database restored');refresh();
-  }),'Restore backup','⚠️');
- }catch(e){toast('⚠️ Restore rejected: '+e.message)}
+  const parsed=JSON.parse(await file.text());
+  const records=validateBackup(parsed);
+  wsRestoreReview(file,parsed,records);
+ }catch(e){toast('Restore rejected: '+e.message)}
 }
 
 async function checkBackupReminder(){
   const freq    = await getSetting('backupFreq','7');   // days, 0 = disabled
-  if(freq==='0') return;
+  if(freq==='0'){document.getElementById('backup-bar').style.display='none';return;}
   const lastStr = await getSetting('lastBackup','');
   const now     = Date.now();
   const days    = parseInt(freq)||7;
   const due     = !lastStr || (now - new Date(lastStr).getTime()) > days*86400000;
-  if(!due) return;
+  if(!due){document.getElementById('backup-bar').style.display='none';return;}
 
   const bar   = document.getElementById('backup-bar');
   const label = document.getElementById('backup-bar-label');
@@ -4805,15 +4808,15 @@ async function sendMoveOutWA(m){
   else window.open(url,'_blank');
 }
 
+let wsMoveoutRun=0;
 async function viewMoveOutHistory(searchQ){
-  const moveouts = await ga('moveouts');
-  const q=(searchQ||'').toLowerCase().trim();
+  const incremental=typeof searchQ==='string'&&!!document.getElementById('ws-move-search');
+  const run=++wsMoveoutRun,scope=activeBuilding;
+  const moveouts=(await ga('moveouts')).filter(m=>scope==='All'||m.block===scope);
+  if(run!==wsMoveoutRun||scope!==activeBuilding)return;
+  const q=wsNorm(searchQ);
   const filtered=moveouts.filter(m=>!q||
-    (m.tenantName||'').toLowerCase().includes(q)||
-    (m.block||'').toLowerCase().includes(q)||
-    (m.flatNo||'').toLowerCase().includes(q)||
-    (m.tenantPhone||'').includes(q)||
-    (m.moveOutDate||'').includes(q)
+    wsMatches([m.tenantName,m.block,m.flatNo,m.tenantPhone,m.moveOutDate].join(' '),q)
   ).sort((a,b)=>(b.moveOutDate||b.createdAt).localeCompare(a.moveOutDate||a.createdAt));
 
   const cards=filtered.length===0
@@ -4825,8 +4828,8 @@ async function viewMoveOutHistory(searchQ){
           <div class="cavatar" style="background:var(--gray-400)">🚪</div>
           <div class="cinfo">
             <div class="cname">${esc(m.tenantName||'—')}</div>
-            <div class="csub">${esc(m.block)}—${esc(m.flatNo)} · Vacated: ${m.moveOutDate||'—'}</div>
-            ${m.moveInDate?`<div class="csub" style="color:var(--gray-400)">Stayed: ${m.moveInDate} → ${m.moveOutDate||'?'}</div>`:''}
+            <div class="csub">${esc(m.block)}—${esc(m.flatNo)} · Vacated: ${esc(m.moveOutDate||'—')}</div>
+            ${m.moveInDate?`<div class="csub" style="color:var(--gray-400)">Stayed: ${esc(m.moveInDate)} → ${esc(m.moveOutDate||'?')}</div>`:''}
           </div>
           <div class="cright">
             <div style="font-size:12px;font-weight:800;color:${(m.refund||0)>0?'var(--green)':'var(--gray-500)'}">₹${(m.refund||0).toLocaleString('en-IN')}</div>
@@ -4850,15 +4853,21 @@ async function viewMoveOutHistory(searchQ){
       </div>`;
     }).join('');
 
+  if(incremental){
+   const list=document.getElementById('mo-list'),count=document.getElementById('ws-move-count');
+   if(list&&count&&document.getElementById('modal').classList.contains('open')){list.innerHTML=cards;count.textContent=moveouts.length+' total · '+filtered.length+' shown';}
+   return;
+  }
   openModal('📜 Vacated Tenants',`
     <div style="display:flex;gap:8px;margin-bottom:10px">
       <input class="fc" placeholder="🔍 Search name, flat, phone…" style="flex:1" value="${esc(q)}"
-        oninput="document.getElementById('mo-list').innerHTML='';viewMoveOutHistory(this.value).then(()=>{})">
+        id="ws-move-search" aria-label="Search move-out history" type="search" oninput="viewMoveOutHistory(this.value)">
       <button class="btn btn-sm btn-teal" onclick="exportMoveOutExcel()">📊 Export</button>
       <button class="btn btn-sm btn-ghost" onclick="document.getElementById('mo-import-file').click()">📥 Import</button>
       <input type="file" id="mo-import-file" accept=".xlsx,.xls" style="display:none" onchange="importMoveOutExcel(this)">
     </div>
-    <div style="font-size:11px;color:var(--gray-400);margin-bottom:8px">${moveouts.length} total · ${filtered.length} shown</div>
+    <p class="ws-muted" style="margin-bottom:5px">History: ${esc(scope==='All'?'All buildings':scope)}</p>
+    <div id="ws-move-count" role="status" style="font-size:11px;color:var(--muted);margin-bottom:8px">${moveouts.length} total · ${filtered.length} shown</div>
     <div id="mo-list">${cards}</div>
   `);
 }
@@ -5952,6 +5961,7 @@ async function reconcileMoveoutStatuses(){
 
 // ═══════════════════════════════════════════
 async function init(){
+  wsSetup();
   applyDarkMode();        // apply dark mode before anything renders
   checkPinOnLoad();       // show PIN screen if set
   await initDB();
@@ -5974,6 +5984,290 @@ async function init(){
     if(await getSetting("autoBilling","0")==="1")await guarded(autoAddCurrentMonth);
   },1500);
 }
+// APR Workspace additions. Existing stores, key paths and backup V1 stay unchanged.
+const wsMoney=v=>'₹'+money(v).toLocaleString('en-IN',{maximumFractionDigits:2});
+const wsPeriod=m=>validMonth(m)?MONTHS[Number(m.slice(5))-1]+' '+m.slice(0,4):'';
+const wsDate=d=>validDate(d)?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric'}).format(new Date(d+'T12:00:00')):'';
+const wsNorm=s=>String(s??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const wsMatches=(s,q)=>wsNorm(q).split(/\s+/).every(word=>wsNorm(s).includes(word));
+const wsFlat=f=>f?[f.block,f.flatNo].filter(Boolean).join(' · '):'Unassigned flat';
+const wsIcon=paths=>'<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+paths+'</svg>';
+const wsSearchIcon=wsIcon('<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>');
+const wsActionButton=(glyph,label,handler)=>`<button type="button" class="ws-action" onclick="${handler}"><span aria-hidden="true" class="ws-icon">${glyph}</span>${label}</button>`;
+const wsRoutes=[
+ ['Record rent','Billing · find an invoice and record a payment','rent paid partial outstanding collect cash upi invoice','gotoTab("billing")'],
+ ['Find tenants','Tenants · active directory','people renters agreement phone flat','gotoTab("tenants")'],
+ ['Browse flats','Buildings · flats & occupancy','properties apartment units vacant','gotoTab("flats")'],
+ ['Outstanding dues','Reports · overdue rent across periods','unpaid pending aging balance debt','showReport("outstanding")'],
+ ['Renewals due','Tenants · sort by agreement end','expiry expired leases agreement','wsOpenRenewals()'],
+ ['Move-out history','Tenants · settlement reports and refunds','vacated pdf deposit refund print share','viewMoveOutHistory()'],
+ ['Backup & Restore','Data · export or restore a full JSON backup','download import data json transfer','openBackupSettings()'],
+ ['Maintenance requests','Operations · view and update requests','complaints repair tasks','viewMaintenance()'],
+ ['Add an expense','Operations · log a building cost','bill vendor spending','openAddExpense()'],
+ ['Data health','Data · read-only integrity checks','duplicate orphan audit integrity','wsDataHealth()'],
+ ['Settings','Workspace · accounts, buildings and preferences','configuration preferences setup pin','openSettings()']
+];
+function wsOpenRenewals(){
+ document.getElementById('ten-sort').value='expiry';
+ const filter=document.getElementById('ten-status');filter.value='renew';
+ document.getElementById('ten-srch').value='';
+ gotoTab('tenants');
+}
+function wsOpenFlats(filter){
+ const btn=[...document.querySelectorAll('#flat-chips .chip')].find(c=>c.getAttribute('onclick')?.includes("'"+filter+"'"));
+ if(btn)setFlatFilter(filter,'flat-chips',btn);
+ document.getElementById('flat-srch').value='';
+ gotoTab('flats');
+}
+function wsSetMonth(m,filter='All',search=''){
+ if(!validMonth(m))return;
+ cYear=Number(m.slice(0,4));cMonth=Number(m.slice(5))-1;
+ billFilter=filter;document.getElementById('bill-srch').value=search;
+ document.querySelectorAll('#bill-chips .chip').forEach((c,i)=>c.classList.toggle('active',i===0));
+ if(tab==='billing')renderBilling();else gotoTab('billing');
+}
+function wsCurrentBilling(){wsSetMonth(localDate().slice(0,7))}
+let wsDashRun=0;
+async function renderDash(){
+ const run=++wsDashRun,scope=activeBuilding,mk=localDate().slice(0,7),today=localDate();
+ const [allFlats,tenants,bills,maintenance,day,lead,society]=await Promise.all([
+  ga('flats'),ga('tenants'),ga('billing'),ga('maintenance'),getSetting('rentDueDay','1'),
+  getSetting('expiryDays','60'),getSetting('society','APR Residency')
+ ]);
+ if(run!==wsDashRun||scope!==activeBuilding)return;
+ const flats=filterByBuilding(allFlats),flatMap=new Map(flats.map(f=>[f.id,f]));
+ const thisPeriod=bills.filter(b=>b.month===mk&&flatMap.has(b.flatId));
+ const collected=money(thisPeriod.reduce((n,b)=>n+money(b.rentPaid),0));
+ const invoiced=money(thisPeriod.reduce((n,b)=>n+money(b.rentDue),0));
+ const remaining=money(thisPeriod.reduce((n,b)=>n+rentBalance(b),0));
+ const progress=invoiced>0?Math.max(0,Math.min(100,Math.round(collected/invoiced*100))):0;
+ const arrears=bills.filter(b=>flatMap.has(b.flatId)&&isOverdue(b,day,today)).sort((a,b)=>dueDateFor(a,day).localeCompare(dueDateFor(b,day))||rentBalance(b)-rentBalance(a));
+ const cutoff=wsRenewCutoff(lead);
+ const renewals=tenants.filter(t=>!t.movedOut&&flatMap.has(t.flatId)&&validDate(t.agreementEnd)&&t.agreementEnd<=cutoff).sort((a,b)=>a.agreementEnd.localeCompare(b.agreementEnd));
+ const openMaint=maintenance.filter(m=>flatMap.has(m.flatId)&&['Open','In Progress'].includes(m.status)).length;
+ const occupied=flats.filter(f=>f.status==='Occupied').length,vacant=flats.filter(f=>f.status==='Vacant').length;
+ const label=scope==='All'?'All buildings':scope;
+ document.getElementById('hdr-sub').textContent=label+' · '+society;
+ document.getElementById('dash-content').innerHTML=`
+  <div class="ws-intro"><div><div class="ws-kicker">Property workspace</div><h2>Management overview</h2><p class="ws-muted">${esc(wsPeriod(mk))} · rent period</p></div>
+  <button class="btn ws-scope" onclick="openBuildingPicker()" aria-label="Building filter: ${esc(label)}">${esc(label)} ▾</button></div>
+  <section class="ws-hero" aria-label="Rent collection"><div class="ws-hero-top"><div><div class="ws-hero-caption">Rent payments received</div><div class="ws-hero-money">${wsMoney(collected)}</div></div>
+  <button class="btn" onclick="wsCurrentBilling()">Open billing →</button></div>
+  <div class="ws-hero-caption">${thisPeriod.length?`Of ${wsMoney(invoiced)} invoiced · ${wsMoney(remaining)} rent outstanding`:'No rent invoices for this period yet'}</div>
+  <div class="ws-progress" role="progressbar" aria-label="Share of invoiced rent received as payments" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><div style="width:${progress}%"></div></div>
+  <p class="ws-hero-caption">Payments only; excludes utilities and deposit credits.</p></section>
+  <section class="ws-actions" aria-label="Quick actions">
+   ${wsActionButton('₹','Record rent','wsCurrentBilling()')}
+   ${wsActionButton('＋','Add tenant','openTenantForm()')}
+   ${wsActionButton('↗','Move-out history','viewMoveOutHistory()')}
+   ${wsActionButton('⇩','Backup & restore','openBackupSettings()')}
+  </section>
+  <section class="ws-metrics" aria-label="At a glance">
+    <button class="ws-metric" onclick="showReport('outstanding')"><strong>${wsMoney(arrears.reduce((n,b)=>n+rentBalance(b),0))}</strong><span>Overdue rent · all periods</span></button>
+    <button class="ws-metric" onclick="wsOpenFlats('Occupied')"><strong>${occupied}/${flats.length}</strong><span>Occupied · ${vacant} vacant</span></button>
+    <button class="ws-metric" onclick="viewMaintenance()"><strong>${openMaint}</strong><span>Open maintenance</span></button>
+  </section>
+  <div class="ws-panes">
+   <section class="ws-panel"><h3>Overdue rent</h3><p class="ws-muted">Oldest first · ${arrears.length} invoice${arrears.length===1?'':'s'}</p>
+   ${arrears.length?`<ul class="ws-list">${arrears.slice(0,5).map(b=>`<li><button class="ws-row" data-overdue-id="${b.id}" onclick="wsOpenRent(${b.id})"><span><strong>${esc(wsFlat(flatMap.get(b.flatId)))}</strong><small>${esc(wsPeriod(b.month))} · Due ${esc(wsDate(dueDateFor(b,day)))}</small></span><b>${wsMoney(rentBalance(b))} ›</b></button></li>`).join('')}</ul>
+   <button class="btn btn-ghost" onclick="showReport('outstanding')">View outstanding report</button>`:'<p class="ws-muted">No overdue rent in this building scope.</p>'}</section>
+   <section class="ws-panel"><h3>Agreement renewals</h3><p class="ws-muted">Expired or due within ${wsRenewDays(lead)} days</p>
+   ${renewals.length?`<ul class="ws-list">${renewals.slice(0,5).map(t=>`<li><button class="ws-row" onclick="viewTenant(${t.id})"><span><strong>${esc(t.name||'Unnamed tenant')}</strong><small>${esc(wsFlat(flatMap.get(t.flatId)))} · ${esc(wsDate(t.agreementEnd))}</small></span><b>${t.agreementEnd<today?'Expired':'Due soon'} ›</b></button></li>`).join('')}</ul>
+   <button class="btn btn-ghost" onclick="wsOpenRenewals()">View renewals</button>`:'<p class="ws-muted">No agreements need attention in this building scope.</p>'}</section>
+  </div>
+  ${flats.length?'':`<section class="ws-panel" style="margin-top:12px"><h3>No flats in this view</h3><p class="ws-muted">Add a flat to begin, or select a different building.</p><button class="btn btn-primary" onclick="openAdd()">Add a flat</button></section>`}
+  <div class="ws-local">APR Residency · Workspace v2.2 · Data stays in this browser; no automatic device sync.<br>ASAP Automations</div>`;
+}
+function wsRenewDays(value){const days=Number(value);return Number.isInteger(days)&&days>=0&&days<=3650?days:60}
+function wsRenewCutoff(value){const d=new Date();d.setDate(d.getDate()+wsRenewDays(value));return localDate(d)}
+let wsFindRun=0;
+async function wsFind(){
+ if(!db||!document.getElementById('pin-lock').classList.contains('hidden')||document.getElementById('cdialog').classList.contains('open'))return;
+ const run=++wsFindRun,scope=activeBuilding;
+ openModal('Find in workspace',`<div class="fg"><label class="fl" for="ws-find">Search actions, flats, or active tenants</label>
+ <input class="fc" type="search" id="ws-find" placeholder="Try backup, A-101 or a name" autocomplete="off"></div>
+ <p class="ws-muted">Scope: ${esc(scope==='All'?'All buildings':scope)} · Data is searched locally</p><p class="ws-muted" id="ws-find-count" role="status"></p><div id="ws-find-results"></div>`);
+ const input=document.getElementById('ws-find');
+ // Keep the tap's user activation for iPhone's keyboard.
+ input.focus();
+ const [all,tenants]=await Promise.all([ga('flats'),ga('tenants')]);
+ if(run!==wsFindRun||!input.isConnected||!document.getElementById('modal').classList.contains('open'))return;
+ const flats=filterByBuilding(all),map=new Map(flats.map(f=>[f.id,f]));
+ const commands=wsRoutes.map(([label,detail,keywords,action])=>({label,detail,keywords,action,type:'Action'}));
+ const records=flats.map(f=>({label:wsFlat(f),detail:f.status||'Flat',keywords:[f.block,f.flatNo,f.block+'-'+f.flatNo].join(' '),action:`viewFlat(${f.id})`,type:'Flat'}))
+  .concat(tenants.filter(t=>!t.movedOut&&map.has(t.flatId)).map(t=>({label:t.name||'Unnamed tenant',detail:wsFlat(map.get(t.flatId)),keywords:[t.phone,t.email].join(' '),action:`viewTenant(${t.id})`,type:'Tenant'})));
+ const draw=()=>{
+  const q=input.value.trim(),hits=q?commands.concat(records).filter(x=>wsMatches([x.label,x.detail,x.keywords].join(' '),q)):commands.slice(0,6);
+  const visible=hits.slice(0,14);
+  document.getElementById('ws-find-count').textContent=q?hits.length?`Showing ${visible.length} of ${hits.length} matches`:'No matches. Try a shorter search or another building.':'Common actions';
+  document.getElementById('ws-find-results').innerHTML=visible.map((x,i)=>`<button class="ws-result" data-find-result="${i}" onclick="closeModal();${esc(x.action)}"><span><strong>${esc(x.label)}</strong><small>${esc(x.detail)}</small></span><b>${x.type} ›</b></button>`).join('');
+ };
+ input.addEventListener('input',draw);
+ input.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='ArrowDown'){e.preventDefault();const first=document.querySelector('#ws-find-results button');if(e.key==='Enter')first?.click();else first?.focus()}});
+ draw();
+}
+function wsMoreFilter(value){
+ let count=0;
+ for(const sec of document.querySelectorAll('.ws-more-section')){
+  const matches=[...sec.querySelectorAll('.ws-more-card')].filter(c=>{const hit=wsMatches(c.textContent+' '+sec.dataset.label+' '+(c.dataset.terms||''),value);c.hidden=!hit;return hit});
+  sec.hidden=!matches.length;count+=matches.length;
+ }
+ document.getElementById('ws-more-empty').hidden=count!==0;
+ document.getElementById('ws-more-count').textContent=value.trim()?`${count} matching tool${count===1?'':'s'}`:'';
+}
+async function wsOpenRent(id){
+ const b=await g('billing',id);if(!b){toast('Invoice no longer exists');return;}
+ const [flat,tenants,accountList,day]=await Promise.all([g('flats',b.flatId),ga('tenants'),getSetting('accounts','Cash,UPI / GPay'),getSetting('rentDueDay','1')]);
+ if(!flat||(activeBuilding!=='All'&&flat.block!==activeBuilding)){toast('Invoice is outside the selected building');return;}
+ const balance=rentBalance(b);
+ if(balance<=0){viewPaymentHistory(id);return;}
+ const accounts=[...new Set([b.account,...String(accountList).split(','),'Cash'].filter(Boolean).map(a=>String(a).trim()).filter(Boolean))];
+ openModal('Record rent payment',`
+  <form class="ws-payment" id="ws-pay-form">
+   <p class="ws-muted">${esc(wsFlat(flat))} · ${esc(invoiceTenantName(b,tenants))}</p>
+   <dl><dt>Rent period</dt><dd>${esc(wsPeriod(b.month))}</dd><dt>Due on</dt><dd>${esc(wsDate(dueDateFor(b,day)))}</dd>
+    <dt>Rent already received</dt><dd>${wsMoney(b.rentPaid)}</dd><dt>Deposit credit</dt><dd>${wsMoney(b.rentDepositApplied)}</dd><dt><strong>Rent balance</strong></dt><dd>${wsMoney(balance)}</dd></dl>
+   <div class="ws-seg" aria-label="Payment amount mode">
+    <button type="button" id="ws-pay-full" aria-pressed="true">Full balance</button><button type="button" id="ws-pay-part" aria-pressed="false">Partial amount</button>
+   </div>
+   <div class="fg"><label class="fl" for="ws-pay-amount">Amount received (₹)</label><input class="fc" id="ws-pay-amount" type="number" inputmode="decimal" min="0.01" max="${balance}" step="0.01" value="${balance}" readonly required></div>
+   <div class="frow">
+    <div class="fg"><label class="fl" for="ws-pay-account">Payment account</label><select class="fc" id="ws-pay-account" required>${accounts.map(a=>`<option>${esc(a)}</option>`).join('')}</select></div>
+    <div class="fg"><label class="fl" for="ws-pay-date">Payment date</label><input class="fc" type="date" id="ws-pay-date" value="${localDate()}" max="${localDate()}" required></div>
+   </div>
+   <p class="ws-muted">For money you’ve already received. This does not charge the tenant or send a receipt.</p>
+   <p class="ws-error" id="ws-pay-error" role="alert"></p>
+   <button class="btn btn-primary btn-full" id="ws-pay-submit" type="submit">Record ${wsMoney(balance)}</button>
+  </form>`);
+ const form=document.getElementById('ws-pay-form'),amount=document.getElementById('ws-pay-amount'),full=document.getElementById('ws-pay-full'),part=document.getElementById('ws-pay-part'),submit=document.getElementById('ws-pay-submit'),error=document.getElementById('ws-pay-error');
+ const label=()=>{const n=Number(amount.value);submit.textContent=n>0?`Record ${wsMoney(n)}`:'Record payment'};
+ full.onclick=()=>{full.setAttribute('aria-pressed','true');part.setAttribute('aria-pressed','false');amount.readOnly=true;amount.value=String(balance);label()};
+ part.onclick=()=>{if(amount.readOnly)amount.value='';amount.readOnly=false;full.setAttribute('aria-pressed','false');part.setAttribute('aria-pressed','true');amount.focus();label()};
+ amount.oninput=label;
+ form.onsubmit=async e=>{
+  e.preventDefault();if(submit.disabled||!form.reportValidity())return;
+  if(mutationBusy){error.textContent='Another update is in progress. Please try again.';return;}
+  submit.disabled=true;mutationBusy=true;error.textContent='';
+  try{
+   const value=Number(amount.value),account=form.querySelector('#ws-pay-account').value,date=form.querySelector('#ws-pay-date').value;
+   if(date>localDate())throw new Error('Use today or an earlier payment date.');
+   const saved=await recordRentPayment(id,value,account,date);
+   if(form.isConnected)closeModal();
+   toast(rentBalance(saved)===0?'Rent fully paid':'Partial rent payment recorded');
+   if(tab==='billing')renderBilling();renderDash();
+  }catch(err){error.textContent=err.message||'Payment was not recorded';}
+  finally{submit.disabled=false;mutationBusy=false;}
+ };
+}
+function wsRestoreReview(file,parsed,records){
+ const created=typeof parsed.createdAt==='string'?new Date(parsed.createdAt):null;
+ const stamp=created&&!Number.isNaN(created.getTime())?created.toLocaleString('en-IN'):'Date not recorded';
+ openModal('Review full backup',`
+ <section class="ws-review"><p class="ws-muted">${esc(file.name)} · ${esc(stamp)}</p>
+ <dl><dt>Flats</dt><dd>${records.flats.length}</dd><dt>Tenant records</dt><dd>${records.tenants.length}</dd>
+ <dt>Invoices</dt><dd>${records.billing.length}</dd><dt>Payment records</dt><dd>${records.payments.length}</dd><dt>Documents</dt><dd>${records.documents.length}</dd></dl>
+ <p class="ws-warning" style="margin-top:12px">Restore replaces the data in this browser. It does not merge records. Back up this browser first and verify the downloaded file in Files.</p>
+ <button class="btn btn-ghost btn-full" onclick="exportFullBackup()">Download a backup of this browser</button>
+ <div class="fg"><label for="ws-restore-check"><input type="checkbox" id="ws-restore-check"> I understand that this will replace my local records.</label></div>
+ <p class="ws-error" id="ws-restore-error" role="alert"></p>
+ <button id="ws-restore-run" class="btn btn-red btn-full" disabled>Replace local records</button>
+ <button class="btn btn-ghost btn-full" onclick="closeModal()">Cancel</button></section>`);
+ const check=document.getElementById('ws-restore-check'),button=document.getElementById('ws-restore-run'),error=document.getElementById('ws-restore-error');
+ check.onchange=()=>{button.disabled=!check.checked};
+ button.onclick=async()=>{
+  if(button.disabled||!check.checked)return;
+  if(mutationBusy){error.textContent='Another update is in progress. Please try again.';return;}
+  mutationBusy=true;button.disabled=true;check.disabled=true;error.textContent='';
+  try{await atomic(BACKUP_STORES,async a=>{for(const st of BACKUP_STORES){await a.clear(st);for(const row of records[st])await a.put(st,row)}});}
+  catch(e){error.textContent='Restore did not finish. No database changes were committed.';console.error(e);return;}
+  finally{mutationBusy=false;check.disabled=false;button.disabled=!check.checked;}
+  activeBuilding='All';updateBuildingBar();closeModal();refresh();checkBackupReminder();
+  toast('Full database restored in this browser');
+ };
+}
+async function wsDataHealth(){
+ const request=(tx,store)=>new Promise((resolve,reject)=>{
+  const req=tx.objectStore(store).getAll();req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ });
+ const stores=['flats','tenants','billing','payments'],tx=db.transaction(stores,'readonly');
+ const [flats,tenants,bills,payments]=await Promise.all(stores.map(s=>request(tx,s)));
+ const flatMap=new Map(flats.map(f=>[f.id,f])),billMap=new Map(bills.map(b=>[b.id,b])),tenantMap=new Map(tenants.map(t=>[t.id,t]));
+ const badTen=tenants.filter(t=>!t.movedOut&&!flatMap.has(t.flatId));
+ const badBills=bills.filter(b=>!flatMap.has(b.flatId));
+ const ambiguous=bills.filter(b=>flatMap.has(b.flatId)&&
+  (b.tenantId!=null?tenantMap.get(b.tenantId)?.flatId!==b.flatId:!billOwner(b,tenants)));
+ const missingPaymentParent=payments.filter(p=>!billMap.has(p.billId));
+ const groups=new Map();
+ for(const b of bills){
+  if(!flatMap.has(b.flatId)||!validMonth(b.month))continue;
+  const tenant=b.tenantId!=null?tenantMap.get(b.tenantId):billOwner(b,tenants);
+  if(!tenant||tenant.flatId!==b.flatId)continue;
+  const key=[b.flatId,b.month,tenant.id].join('|');
+  if(!groups.has(key))groups.set(key,{label:wsFlat(flatMap.get(b.flatId))+' · '+wsPeriod(b.month),ids:[]});
+  groups.get(key).ids.push(b.id);
+ }
+ const duplicates=[...groups.values()].filter(x=>x.ids.length>1);
+ const describe=(rows,fn)=>rows.slice(0,6).map(fn);
+ const sections=[
+  ['Duplicate invoice groups',duplicates,describe(duplicates,x=>x.label+' · invoices #'+x.ids.join(', #')),'Compare these invoices with the ledger before making corrections.'],
+  ['Invoices missing a flat',badBills,describe(badBills,b=>'Invoice #'+b.id+' · '+wsPeriod(b.month)),'Check whether the original flat should be restored.'],
+  ['Invoices with unclear tenancy',ambiguous,describe(ambiguous,b=>'Invoice #'+b.id+' · '+wsPeriod(b.month)),'Confirm which tenant belongs to each invoice; older imports may need review.'],
+  ['Payments missing an invoice',missingPaymentParent,describe(missingPaymentParent,x=>'Payment #'+x.id),'Use your prior backup or receipts to check the missing invoice.'],
+  ['Active tenants missing a flat',badTen,describe(badTen,t=>'Tenant record #'+t.id),'Check the record in the tenant directory before reassigning it.']
+ ];
+ const count=sections.reduce((sum,s)=>sum+s[1].length,0);
+ openModal('Data health',`<section class="ws-review">
+  <p class="ws-muted">Read-only check across all buildings. A record can appear in more than one check. Nothing is changed or sent.</p>
+  <p class="ws-warning" style="margin:10px 0">${count?'Review the flagged records before making corrections.':'No issues found in these five checks.'}</p>
+  ${sections.map(([title,rows,labels,tip])=>`<details class="ws-panel" style="margin-top:7px" ${rows.length?'open':''}>
+  <summary><strong>${esc(title)}</strong> · ${rows.length}</summary>
+  ${rows.length?`<div class="ws-muted" style="margin-top:7px">${esc(tip)}<ul style="padding-left:18px">${labels.map(label=>`<li>${esc(label)}</li>`).join('')}</ul>${rows.length>labels.length?`<div>Showing first ${labels.length} of ${rows.length}</div>`:''}</div>`:'<p class="ws-muted">None found.</p>'}</details>`).join('')}
+ </section>`);
+}
+
+function wsSetup(){
+ const find=document.getElementById('ws-find-button');
+ find.innerHTML=wsSearchIcon;
+ const icons={
+  dash:'<path d="m3 11 9-8 9 8v9H3z"/><path d="M9 20v-6h6v6"/>',
+  flats:'<path d="M4 21V4h10v17m0-12h6v12M2 21h20M7 8h4m-4 4h4m-4 4h4m6-2h1m-1 3h1"/>',
+  tenants:'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>',
+  billing:'<path d="M6 3h13v18l-3-2-4 2-4-2-3 2V3zM9 8h6m-6 4h6m-6 4h3"/>',
+  more:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'
+ };
+ for(const [key,paths] of Object.entries(icons)){
+  const icon=document.querySelector('#ni-'+key+' .ico');
+  icon.prepend(document.createRange().createContextualFragment(wsIcon(paths)));
+  for(const child of [...icon.childNodes])if(child.nodeType===3)child.remove();
+ }
+
+ const page=document.getElementById('pg-more');
+ for(const heading of [...page.children].filter(el=>el.classList.contains('sh'))){
+  const grid=heading.nextElementSibling;
+  if(!grid?.classList.contains('more-grid'))continue;
+  const section=document.createElement('section');
+  section.className='ws-more-section';section.dataset.label=heading.textContent.trim();
+  heading.before(section);section.append(heading,grid);
+  for(const old of [...grid.querySelectorAll('.mcard')]){
+   const button=document.createElement('button');button.type='button';button.className='mcard ws-more-card';
+   const handler=old.getAttribute('onclick');if(handler)button.setAttribute('onclick',handler);
+   if(old.style.cssText)button.style.cssText=old.style.cssText;
+   button.innerHTML=old.innerHTML;
+   if(handler?.includes('viewMoveOutHistory'))button.dataset.terms='PDF print settlement refund';
+   if(handler?.includes('openBackupSettings'))button.dataset.terms='JSON import restore export';
+   button.style.textAlign='left';old.replaceWith(button);
+  }
+ }
+ document.addEventListener('keydown',e=>{
+  if(!document.getElementById('pin-lock').classList.contains('hidden'))return;
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();wsFind()}
+  if(e.key==='Escape'){
+   if(document.getElementById('cdialog').classList.contains('open'))closeConfirm();
+   else if(document.getElementById('modal').classList.contains('open'))closeModal();
+  }
+ });
+}
+
 window.addEventListener('unhandledrejection',e=>{console.error(e.reason);toast('⚠️ Operation failed. No success was confirmed.');});
 init().catch(e=>{console.error(e);toast('⚠️ Could not open database. Check browser storage.');});
 </script>
