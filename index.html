@@ -282,6 +282,32 @@ textarea.fc{resize:vertical;min-height:72px}
 .acct-amt{font-size:15px;font-weight:900;color:var(--blue)}
 .acct-name{font-size:10px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:.3px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .acct-count{font-size:10px;color:var(--gray-400);margin-top:1px}
+
+/* Move-out statements: a normal, printable document inside the app. */
+.mo-paper{background:#fff;color:#172033;padding:14px;border:1px solid #dfe5ed;border-radius:10px;overflow-wrap:anywhere;--green:#1e6b3c;--red:#b91c1c}
+.mo-paper h2{font-size:20px;color:#1a3a5c;text-align:center;line-height:1.35}
+.mo-paper .mo-sub{text-align:center;font-size:12px;color:#4b5563;padding:4px 0 10px;border-bottom:2px solid #1a3a5c;margin-bottom:12px}
+.mo-paper .mo-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid #e5e7eb;font-size:13px;align-items:start;break-inside:avoid}
+.mo-paper .mo-row span:last-child{text-align:right;font-weight:700;white-space:pre-wrap}
+.mo-paper .mo-section{font-weight:800;color:#1a3a5c;margin:14px 0 3px;font-size:12px;text-transform:uppercase}
+.mo-paper .mo-total{font-weight:800;color:#b91c1c}
+.mo-paper .mo-result{background:#edf4fc;border:1px solid #becfe2;border-radius:7px;padding:10px;margin-top:10px;font-size:14px;color:#1a3a5c;font-weight:800}
+.mo-paper .mo-note{white-space:pre-wrap;font-size:12px;line-height:1.45;padding:6px 0}
+.mo-paper .mo-signatures{display:flex;gap:24px;justify-content:space-between;margin-top:34px;break-inside:avoid}
+.mo-paper .mo-signatures span{flex:1;border-top:1px solid #6b7280;padding-top:5px;text-align:center;font-size:11px;color:#374151}
+.mo-paper .mo-footer{text-align:center;font-size:10px;color:#4b5563;margin-top:14px}
+@media print{
+  @page moveout{size:A4;margin:14mm}
+  html:has(#modal.open #mo-report-content),body:has(#modal.open #mo-report-content){height:auto!important;overflow:visible!important;background:white!important;display:block!important}
+  body:has(#modal.open #mo-report-content)>*:not(#modal){display:none!important}
+  #modal.open:has(#mo-report-content){display:block!important;position:static!important;inset:auto!important;opacity:1!important;background:#fff!important;overflow:visible!important}
+  #modal.open:has(#mo-report-content) .msh{position:static!important;transform:none!important;transition:none!important;overflow:visible!important;height:auto!important;max-height:none!important;width:100%!important;background:#fff!important;border-radius:0!important;padding:0!important}
+  #modal.open:has(#mo-report-content) .mhandle,#modal.open:has(#mo-report-content) .mhdr,#modal.open:has(#mo-report-content) #mbody>*:not(#mo-report-content){display:none!important}
+  #modal.open:has(#mo-report-content) #mbody{padding:0!important}
+  body:has(#pin-lock:not(.hidden)) #modal.open:has(#mo-report-content){display:none!important}
+  #modal.open #mo-report-content{page:moveout;border:0!important;padding:0!important;border-radius:0!important;color:#172033!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
 </style>
 </head>
 <body>
@@ -934,7 +960,7 @@ async function renderDash(){
     ${total===0?`<div class="empty"><div class="eico">🏗</div><div class="etitle">${activeBuilding==='All'?'Welcome to TMS!':'No flats in '+activeBuilding}</div><div class="esub">${activeBuilding==='All'?'Start by adding your buildings & flats':'Try selecting a different building'}</div></div>`:''}
     <div style="text-align:center;padding:20px 0 6px;font-size:11px;color:var(--gray-400)">
       Built by <span style="font-weight:800;color:var(--blue)">⚡ ASAP Automations</span><br>
-      <span style="font-size:10px">Tenant Management System v2.1 · code fixes</span>
+      <span style="font-size:10px">Tenant Management System v2.1.1 · settlement PDF fix</span>
     </div>
   `;
 }
@@ -4564,107 +4590,185 @@ async function processMoveOut(flatId,deposit){
  }),'Move Out','🚪');
 }
 
-// ── Move-Out Report: show in-app, print, or send via WA ─────────────────────
-function showMoveOutReport(m){
-  const society = ''; // fetched async below
-  _showMoveOutReportAsync(m);
+// ── Move-Out Report: shared preview, native print and local PDF ─────────
+let activeMoveOutStatement=null;
+function moveOutStatement(m,society){
+  const amount=v=>{
+    const n=Number(v??0);
+    return Number.isFinite(n)?'₹'+Math.abs(n).toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
+  };
+  const refund=Number(m.refund??0);
+  const deductions=[
+    ['Current Month Rent',m.currentMonthRent],['Painting & Cleaning',m.painting],
+    ['Pending Rent Dues',m.rentDue],['Water Bill Pending',m.waterDue],
+    ['Electricity Bill Pending',m.elecDue],['Other Deductions',m.other]
+  ].filter(([,v])=>Number(v)>0);
+  const rows=[
+    ['row','Report No.',`MOR-${m.flatId||m.id||''}-${String(m.moveOutDate||'').replace(/-/g,'')}`],
+    ['row','Date',new Date().toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'})],
+    ['row','Tenant',m.tenantName||'—'],
+    ['row','Flat',`${m.block||'—'} — ${m.flatNo||'—'}`],
+    ['row','Move-Out Date',m.moveOutDate||'—'],
+    ['row','Security Deposit Held',amount(m.deposit)],
+    ['section','Deductions'],
+    ...deductions.map(([label,value])=>['row',label,'−'+amount(value)]),
+    ['total','Total Deductions',(Number(m.deductions)>0?'−':'')+amount(m.deductions)],
+    ['result',!Number.isFinite(refund)?'Settlement balance unavailable':refund>0?'Refund to Tenant':refund<0?'Amount to be paid by Tenant':'No Refund Due',amount(m.refund)]
+  ];
+  if(m.refundStatus)rows.push(['row','Refund Status',m.refundStatus]);
+  // Old records may contain an aggregate deduction without itemised fields.
+  if(m.deductionReason && !deductions.length)rows.push(['section','Deduction details'],['note',m.deductionReason]);
+  if(m.notes)rows.push(['section','Notes'],['note',m.notes]);
+  return {society:String(society||'Society Management'),rows,filename:('Move-Out-'+(m.block||'')+'-'+(m.flatNo||m.flatId||m.id||'')+'-'+(m.moveOutDate||'')).replace(/[^a-zA-Z0-9_-]+/g,'_')+'.pdf'};
 }
 
+function showMoveOutReport(m){return _showMoveOutReportAsync(m).catch(e=>{console.error(e);toast('Unable to open settlement report');});}
+
 async function _showMoveOutReportAsync(m){
-  const society = await getSetting('society','Society Management');
-  const cc      = await getSetting('countryCode','91');
-  const now     = new Date().toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'});
-  const refundNo= `MOR-${m.flatId||''}-${(m.moveOutDate||'').replace(/-/g,'')}`;
-
-  function dRow(label, amt){
-    if(!amt||amt<=0) return '';
-    return`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--gray-100);font-size:13px">
-      <span style="color:var(--gray-600)">${label}</span>
-      <span style="font-weight:700;color:var(--red)">−₹${amt.toLocaleString('en-IN')}</span>
-    </div>`;
-  }
-
-  const receiptHTML=`
-    <div style="text-align:center;border-bottom:3px double #1a3a5c;padding-bottom:12px;margin-bottom:14px">
-      <div style="font-size:20px;font-weight:900;color:#1a3a5c">🏢 ${esc(society)}</div>
-      <div style="font-size:11px;color:#6b7280;margin-top:2px">Move-Out Settlement Statement</div>
+  const society=await getSetting('society','Society Management');
+  const report=moveOutStatement(m,society);
+  const rows=report.rows.map(([kind,label,value])=>{
+    if(kind==='section')return `<div class="mo-section">${esc(label)}</div>`;
+    if(kind==='note')return `<div class="mo-note">${esc(label)}</div>`;
+    return `<div class="mo-row ${kind==='result'?'mo-result':kind==='total'?'mo-total':''}"><span>${esc(label)}</span><span>${esc(value)}</span></div>`;
+  }).join('');
+  openModal('🚪 Move-Out — '+(m.tenantName||''),`
+    <div id="mo-report-content" class="mo-paper">
+      <h2>${esc(report.society)}</h2><div class="mo-sub">Move-Out Settlement Statement</div>
+      ${rows}
+      <div class="mo-signatures"><span>Tenant Signature</span><span>Landlord / Authorised</span></div>
+      <div class="mo-footer">Computer-generated document · ASAP Automations</div>
     </div>
-    <div style="display:flex;justify-content:space-between;margin-bottom:12px">
-      <div><div style="font-size:15px;font-weight:900;color:#1a3a5c">MOVE-OUT REPORT</div>
-           <div style="font-size:11px;color:#6b7280">${refundNo}</div></div>
-      <div style="font-size:11px;color:#6b7280;text-align:right">Date: ${now}</div>
-    </div>
-    <div style="background:var(--blue-lt);border-radius:8px;padding:10px 12px;margin-bottom:12px">
-      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
-        <span style="color:var(--gray-600)">Tenant</span><b>${esc(m.tenantName||'—')}</b>
-      </div>
-      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
-        <span style="color:var(--gray-600)">Flat</span><b>${esc(m.block)} — ${esc(m.flatNo)}</b>
-      </div>
-      <div style="display:flex;justify-content:space-between;font-size:13px">
-        <span style="color:var(--gray-600)">Move-Out Date</span><b>${m.moveOutDate||'—'}</b>
-      </div>
-    </div>
-    <div style="display:flex;justify-content:space-between;padding:8px 12px;background:var(--green-lt);border-radius:8px;margin-bottom:10px">
-      <span style="font-size:13px;color:var(--green)">Security Deposit Held</span>
-      <span style="font-size:14px;font-weight:900;color:var(--green)">₹${(m.deposit||0).toLocaleString('en-IN')}</span>
-    </div>
-    <div style="font-size:11px;font-weight:800;color:var(--gray-500);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Deductions</div>
-    <div style="margin-bottom:10px">
-      ${dRow('🏠 Current Month Rent', m.currentMonthRent||0)}
-      ${dRow('🎨 Painting & Cleaning', m.painting||0)}
-      ${dRow('💰 Pending Rent Dues', m.rentDue||0)}
-      ${dRow('💧 Water Bill Pending', m.waterDue||0)}
-      ${dRow('⚡ Electricity Bill Pending', m.elecDue||0)}
-      ${dRow('🔧 Other Deductions', m.other||0)}
-      <div style="display:flex;justify-content:space-between;padding:7px 0;font-size:13px;font-weight:800;color:var(--red);border-top:2px solid var(--gray-200);margin-top:4px">
-        <span>Total Deductions</span><span>−₹${(m.deductions||0).toLocaleString('en-IN')}</span>
-      </div>
-    </div>
-    <div style="display:flex;justify-content:space-between;padding:12px;background:${(m.refund||0)>0?'var(--green-lt)':(m.refund||0)<0?'var(--red-lt)':'var(--gray-100)'};border-radius:9px;margin-bottom:12px">
-      <span style="font-size:15px;font-weight:900;color:${(m.refund||0)>0?'var(--green)':(m.refund||0)<0?'var(--red)':'var(--gray-600)'}">${(m.refund||0)>0?'Refund to Tenant':(m.refund||0)<0?'Amount to be paid by Tenant':'No Refund Due'}</span>
-      <span style="font-size:18px;font-weight:900;color:${(m.refund||0)>0?'var(--green)':(m.refund||0)<0?'var(--red)':'var(--gray-600)'}">₹${Math.abs(m.refund||0).toLocaleString('en-IN')}</span>
-    </div>
-    ${m.notes?`<div style="font-size:12px;color:var(--gray-500);padding:8px;background:var(--gray-50);border-radius:7px;margin-bottom:10px">📝 ${esc(m.notes)}</div>`:''}
-    <div style="display:flex;justify-content:space-between;margin-top:20px;padding-top:10px;border-top:1px solid var(--gray-200)">
-      <div style="text-align:center;font-size:10px;color:var(--gray-400);border-top:1px solid var(--gray-300);padding-top:5px;width:130px">Tenant Signature</div>
-      <div style="text-align:center;font-size:10px;color:var(--gray-400);border-top:1px solid var(--gray-300);padding-top:5px;width:140px">Landlord / Authorised</div>
-    </div>
-    <div style="text-align:center;font-size:10px;color:var(--gray-400);margin-top:10px">Computer-generated document · ⚡ ASAP Automations</div>
-  `;
-
-  const hasPh = !!m.tenantPhone;
-
-  openModal(`🚪 Move-Out — ${esc(m.tenantName||'')}`,`
-    <div id="mo-report-content">${receiptHTML}</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px">
-      <button class="btn btn-primary" onclick="printMoveOutReport()">🖨️ Print / PDF</button>
-      ${hasPh
-        ? `<button class="btn btn-green" onclick="sendSavedMoveout(${m.id},'wa')">📲 Send WA</button>`
-        : `<button class="btn btn-ghost" disabled style="opacity:.5">📲 No phone</button>`}
+      <button class="btn btn-primary" onclick="printMoveOutReport()">🖨️ Print</button>
+      <button class="btn btn-teal" onclick="saveMoveOutPDF()">📄 Save / Share PDF</button>
+      ${m.tenantPhone?`<button class="btn btn-green btn-full" style="grid-column:1/-1" onclick="sendSavedMoveout(${Number(m.id)},'wa')">📲 Send WA summary</button>`:''}
     </div>
-    <div style="font-size:11px;color:var(--gray-400);text-align:center;margin-top:6px">WA sends a text summary · Print saves as PDF</div>
+    <div style="font-size:11px;color:var(--gray-500);text-align:center;margin-top:8px">On iPhone, use Save / Share PDF, then choose Save to Files or Print.</div>
   `);
+  activeMoveOutStatement=report;
 }
 
 function printMoveOutReport(m){
-  // If called from history (m provided), show the report first then print
-  if(m){_showMoveOutReportAsync(typeof m==='string'?JSON.parse(m):m);setTimeout(printMoveOutReport,400);return;}
-  const content=document.getElementById('mo-report-content')?.innerHTML||'';
-  const iframe=document.createElement('iframe');
-  iframe.style.cssText='position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;border:none';
-  iframe.srcdoc=`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Move-Out Report</title>
-<style>
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:Arial,sans-serif;font-size:13px;color:#111;padding:24px;max-width:480px;margin:0 auto}
-  @page{size:A5;margin:10mm}
-  :root{--green:#1e6b3c;--green-lt:#dcfce7;--red:#b91c1c;--gray-50:#f9fafb;
-        --gray-100:#f3f4f6;--gray-200:#e5e7eb;--gray-300:#d1d5db;
-        --gray-400:#9ca3af;--gray-500:#6b7280;--gray-600:#4b5563;--blue-lt:#dbeafe}
-</style></head><body>${content}</body></html>`;
-  document.body.appendChild(iframe);
-  iframe.onload=()=>{try{iframe.contentWindow.focus();iframe.contentWindow.print();}catch(e){}
-    setTimeout(()=>document.body.removeChild(iframe),3000);};
+  // History is asynchronous. Open the saved statement then require a fresh tap
+  // instead of racing the database or losing the browser's user activation.
+  if(m)return showMoveOutReport(typeof m==='string'?JSON.parse(m):m);
+  if(document.querySelector('#pin-lock:not(.hidden)')||!document.querySelector('#modal.open #mo-report-content'))return toast('Open the settlement report first');
+  if(typeof window.print!=='function')return saveMoveOutPDF();
+  try{window.print();}catch(e){console.error(e);toast('Print unavailable. Use Save / Share PDF.');}
+}
+
+// Self-contained, high-resolution A4 PDF. Canvas supports the device's Unicode
+// fonts (including ₹ and regional scripts); no remote service, popup or library.
+function buildMoveOutPDF(report){
+  const W=1240,H=1754,M=90, usable=W-M*2, bottom=H-130;
+  let canvas,ctx,y;const images=[];
+  const font=(size=28,bold=false)=>{ctx.font=`${bold?'700':'400'} ${size}px Arial, "Noto Sans", "Noto Sans Kannada", sans-serif`;};
+  const ink=(s,x,top,size=28,bold=false,color='#172033',align='left')=>{
+    font(size,bold);ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline='top';ctx.fillText(String(s),x,top);
+  };
+  const wrap=(value,width,size,bold=false)=>{
+    font(size,bold);const all=[];
+    for(const paragraph of String(value??'').split(/\r?\n/)){
+      let line='';
+      for(const word of paragraph.split(/\s+/).filter(Boolean)){
+        const candidate=line?line+' '+word:word;
+        if(ctx.measureText(candidate).width<=width){line=candidate;continue;}
+        if(line){all.push(line);line='';}
+        if(ctx.measureText(word).width<=width){line=word;continue;}
+        const units=(typeof Intl.Segmenter==='function')?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(word),x=>x.segment):Array.from(word);
+        for(const ch of units){if(line&&ctx.measureText(line+ch).width>width){all.push(line);line='';}line+=ch;}
+      }
+      all.push(line);
+    }
+    return all;
+  };
+  function finishPage(){
+    ctx.strokeStyle='#d5dce5';ctx.beginPath();ctx.moveTo(M,H-105);ctx.lineTo(W-M,H-105);ctx.stroke();
+    ink('Computer-generated document · ASAP Automations',M,H-80,20,false,'#4b5563');
+    ink('Page '+(images.length+1),W-M,H-80,20,false,'#4b5563','right');
+    const encoded=canvas.toDataURL('image/jpeg',0.94).split(',')[1];
+    if(!encoded)throw new Error('Could not render PDF page');
+    images.push(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)));
+    canvas.width=canvas.height=1; // release memory on iOS
+  }
+  function page(){
+    if(canvas)finishPage();
+    canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
+    ctx=canvas.getContext('2d');if(!ctx)throw new Error('PDF rendering unavailable');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);y=M;
+    if(!images.length){
+      const heading=wrap(report.society,usable,43,true);
+      // Reserve room for a sensible heading even with unusually long names.
+      for(const line of heading){if(y+54>bottom){finishPage();canvas=null;page();}ink(line,W/2,y,43,true,'#1a3a5c','center');y+=54;}
+      ink('Move-Out Settlement Statement',W/2,y+8,29,false,'#4b5563','center');y+=65;
+    }else{ink('Move-Out Settlement Statement · continued',M,y,28,true,'#1a3a5c');y+=52;}
+    ctx.fillStyle='#1a3a5c';ctx.fillRect(M,y,usable,3);y+=22;
+  }
+  const room=h=>{if(y+h>bottom)page();};
+  page();
+  for(const [kind,label,value] of report.rows){
+    if(kind==='section'){
+      const lines=wrap(label,usable,27,true);for(const line of lines){room(54);ink(line,M,y+12,27,true,'#1a3a5c');y+=44;}continue;
+    }
+    if(kind==='note'){
+      for(const line of wrap(label,usable,27)){room(38);ink(line,M,y,27,false,'#374151');y+=38;}y+=12;continue;
+    }
+    const strong=kind==='total'||kind==='result',size=strong?30:28,lineH=40;
+    const left=wrap(label,usable*0.53-18,size,strong),right=wrap(value,usable*0.47-18,size,true);
+    const color=kind==='total'?'#b91c1c':kind==='result'?'#1a3a5c':'#172033';
+    for(let i=0;i<Math.max(left.length,right.length);i++){
+      room(lineH+16);if(kind==='result'){ctx.fillStyle='#edf4fc';ctx.fillRect(M,y,usable,lineH+10);}
+      if(left[i]!==undefined)ink(left[i],M+4,y+7,size,strong,color);
+      if(right[i]!==undefined)ink(right[i],W-M-4,y+7,size,true,color,'right');
+      y+=lineH+10;
+    }
+    ctx.fillStyle='#e5e7eb';ctx.fillRect(M,y,usable,1);y+=8;
+  }
+  room(142);y+=76;
+  ctx.fillStyle='#6b7280';ctx.fillRect(M,y,usable*.40,2);ctx.fillRect(W-M-usable*.40,y,usable*.40,2);
+  ink('Tenant Signature',M+usable*.20,y+12,23,false,'#374151','center');
+  ink('Landlord / Authorised',W-M-usable*.20,y+12,23,false,'#374151','center');
+  finishPage();
+  // Encode each JPEG as a PDF image XObject. Byte offsets, including the
+  // binary streams, are accumulated for a correct cross-reference table.
+  const encoder=new TextEncoder(),parts=[],offsets=[0];let length=0;
+  const append=v=>{const bytes=typeof v==='string'?encoder.encode(v):v;parts.push(bytes);length+=bytes.length;};
+  const obj=(id,body)=>{offsets[id]=length;append(id+' 0 obj\n');append(body);append('\nendobj\n');};
+  const stream=(id,dict,bytes)=>{offsets[id]=length;append(id+' 0 obj\n<< '+dict+' /Length '+bytes.length+' >>\nstream\n');append(bytes);append('\nendstream\nendobj\n');};
+  append('%PDF-1.4\n');append(new Uint8Array([37,226,227,207,211,10]));
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Count '+images.length+' /Kids ['+images.map((_,i)=>(3+i*3)+' 0 R').join(' ')+'] >>');
+  images.forEach((jpg,i)=>{
+    const p=3+i*3;
+    obj(p,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 ${p+1} 0 R >> >> /Contents ${p+2} 0 R >>`);
+    stream(p+1,`/Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,jpg);
+    stream(p+2,'',encoder.encode('q 595.28 0 0 841.89 0 0 cm /Im0 Do Q'));
+  });
+  const xref=length;append('xref\n0 '+offsets.length+'\n0000000000 65535 f \n');
+  for(let i=1;i<offsets.length;i++)append(String(offsets[i]).padStart(10,'0')+' 00000 n \n');
+  append('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+  return new Blob(parts,{type:'application/pdf'});
+}
+
+function saveMoveOutPDF(){
+  const report=activeMoveOutStatement;
+  if(!report||document.querySelector('#pin-lock:not(.hidden)')||!document.querySelector('#modal.open #mo-report-content'))return toast('Open the settlement report first');
+  try{
+    const blob=buildMoveOutPDF(report);
+    const download=()=>{
+      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=report.filename;
+      document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    };
+    if(typeof File==='function'&&typeof navigator.share==='function'&&typeof navigator.canShare==='function'){
+      const file=new File([blob],report.filename,{type:'application/pdf'});
+      if(navigator.canShare({files:[file]})){
+        navigator.share({files:[file],title:'Move-Out Settlement'}).catch(e=>{if(e.name!=='AbortError')download();});
+        return;
+      }
+    }
+    download();
+  }catch(e){console.error(e);toast('Could not create PDF. Try Print or reopen the report.');}
 }
 
 async function sendMoveOutWA(m){
@@ -4740,7 +4844,7 @@ async function viewMoveOutHistory(searchQ){
         <div class="cact">
           <button class="btn btn-sm btn-outline" onclick="sendSavedMoveout(${m.id},'view')">🧾 Report</button>
           <button class="btn btn-sm btn-ghost" style="color:var(--teal)" onclick="sendSavedMoveout(${m.id},'wa')">📲 WA</button>
-          <button class="btn btn-sm btn-ghost" onclick="sendSavedMoveout(${m.id},'print')">🖨️</button>
+          <button class="btn btn-sm btn-ghost" onclick="sendSavedMoveout(${m.id},'print')">🖨️ Print / PDF</button>
           <button class="btn btn-sm btn-ghost" style="color:var(--red)" onclick="deleteMoveOut(${m.id})">🗑️</button>
         </div>
       </div>`;
