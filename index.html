@@ -4783,6 +4783,7 @@ function moveOutStatement(m,society){
   const rows=[
     ['row','Report No.',`MOR-${m.flatId||m.id||''}-${String(m.moveOutDate||'').replace(/-/g,'')}`],
     ['row','Date',new Date().toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'})],
+    ...(Array.isArray(m.rentCorrections)&&m.rentCorrections.length?[['row','Last revised',String(m.rentCorrections.at(-1).at||'').slice(0,10)]]:[]),
     ['row','Tenant',m.tenantName||'—'],
     ['row','Flat',`${m.block||'—'} — ${m.flatNo||'—'}`],
     ['row','Move-Out Date',m.moveOutDate||'—'],
@@ -4798,9 +4799,13 @@ function moveOutStatement(m,society){
    rows.push(['section','Rent adjusted with security deposit (non-cash)']);
    for(const a of credits)rows.push(['row',validMonth(a.month)?wsPeriod(a.month):'Invoice #'+a.billId,amount(a.amount)]);
    rows.push(['total','Total rent deposit credit',amount(adjusted)]);
-   if(rentDed>adjusted)rows.push(['row','Rent deduction not covered by deposit',amount(rentDed-adjusted)]);
+   if(rentDed>adjusted)rows.push(['row',Array.isArray(m.rentCorrections)&&m.rentCorrections.length?'Rent deduction not linked to this report':'Rent deduction not covered by deposit',amount(rentDed-adjusted)]);
   }else if(rentDed>0){
    rows.push(['section','Rent deposit adjustment'],['note',Array.isArray(m.allocations)?'No rent invoice credit was applied from the available deposit.':'Legacy settlement: month-wise invoice allocation was not recorded. Verify the original invoices before making any correction.']);
+  }
+  if(Array.isArray(m.rentCorrections)&&m.rentCorrections.length){
+   rows.push(['section','Settlement correction history']);
+   for(const c of m.rentCorrections)rows.push(['row',String(c.at||'').slice(0,10)+' · '+c.label,amount(c.amount)],['note',c.reason]);
   }
   // Old records may contain an aggregate deduction without itemised fields.
   if(m.deductionReason && !deductions.length)rows.push(['section','Deduction details'],['note',m.deductionReason]);
@@ -4828,6 +4833,7 @@ async function _showMoveOutReportAsync(m){
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px">
       <button class="btn btn-primary" onclick="printMoveOutReport()">🖨️ Print</button>
       <button class="btn btn-teal" onclick="saveMoveOutPDF()">📄 Save / Share PDF</button>
+      ${Number.isSafeInteger(m.id)?`<button class="btn btn-outline btn-full" style="grid-column:1/-1" onclick="openHistoricalRentCorrection(${m.id})">✏️ Edit rent adjustment</button>`:''}
       ${m.tenantPhone?`<button class="btn btn-green btn-full" style="grid-column:1/-1" onclick="sendSavedMoveout(${Number(m.id)},'wa')">📲 Send WA summary</button>`:''}
     </div>
     <div style="font-size:11px;color:var(--gray-500);text-align:center;margin-top:8px">On iPhone, use Save / Share PDF, then choose Save to Files or Print.</div>
@@ -5033,6 +5039,7 @@ async function viewMoveOutHistory(searchQ){
         </div>`:''}
         <div class="cact">
           <button class="btn btn-sm btn-outline" onclick="sendSavedMoveout(${m.id},'view')">🧾 Report</button>
+          <button class="btn btn-sm btn-primary" onclick="openHistoricalRentCorrection(${Number(m.id)})">✏️ Edit rent adjustment</button>
           <button class="btn btn-sm btn-ghost" style="color:var(--teal)" onclick="sendSavedMoveout(${m.id},'wa')">📲 WA</button>
           <button class="btn btn-sm btn-ghost" onclick="sendSavedMoveout(${m.id},'print')">🖨️ Print / PDF</button>
           <button class="btn btn-sm btn-ghost" style="color:var(--red)" onclick="deleteMoveOut(${m.id})">🗑️</button>
@@ -5060,6 +5067,189 @@ async function viewMoveOutHistory(searchQ){
 }
 
 async function sendSavedMoveout(id,action){const m=await g("moveouts",id);if(!m)return toast("Settlement not found");if(action==="wa")return sendMoveOutWA(m);if(action==="print")return printMoveOutReport(m);return _showMoveOutReportAsync(m)}
+// Correct historical settlements without re-running move-out or altering cash payments.
+// Existing reported deductions and newly agreed deductions are intentionally separate.
+function historicalSettlementContext(m,flats,tenants,bills,moveouts){
+ if(!m||!validDate(m.moveOutDate))throw new Error('A valid historical move-out date is required.');
+ const name=wsNorm(m.tenantName),matches=flats.filter(f=>wsNorm(f.block)===wsNorm(m.block)&&String(f.flatNo).trim()===String(m.flatNo).trim());
+ if(!name||matches.length!==1||(m.flatId!=null&&m.flatId!==matches[0].id))throw new Error('The original flat cannot be identified reliably. Review the settlement and flat records.');
+ const flat=matches[0],sameName=t=>t.flatId===flat.id&&wsNorm(t.name)===name;
+ const historical=tenants.filter(t=>sameName(t)&&t.movedOut&&t.moveOutDate===m.moveOutDate&&(!validDate(m.moveInDate)||t.moveIn===m.moveInDate));
+ let tenant=null;
+ if(m.tenantId!=null){
+  tenant=tenants.find(t=>t.id===m.tenantId)||null;
+  if(tenant&&!historical.some(t=>t.id===tenant.id)&&!(sameName(tenant)&&tenant.movedOut&&!tenant.moveOutDate&&validDate(m.moveInDate)&&tenant.moveIn===m.moveInDate))throw new Error('The recorded tenant identity does not match the vacated tenancy.');
+  if(!tenant&&historical.length)throw new Error('The recorded tenant ID conflicts with another historical tenancy. Verify the original record.');
+ }else if(historical.length===1)tenant=historical[0];
+ else if(historical.length>1)throw new Error('Multiple matching past tenancies. Resolve the duplicate tenancy before adjusting rent.');
+ const start=tenant?.moveIn||m.moveInDate,end=m.moveOutDate;
+ // Legacy imports may contain the settlement and named invoices, but no tenant row.
+ // Require a documented occupancy period in that case; never guess from today's tenant.
+ if(!validDate(start)||start>end)throw new Error('The original tenancy dates are missing or invalid. Verify them before adjusting rent.');
+ const related=moveouts.filter(x=>x.id!==m.id&&((tenant&&x.tenantId===tenant.id)||(wsNorm(x.tenantName)===name&&wsNorm(x.block)===wsNorm(m.block)&&String(x.flatNo).trim()===String(m.flatNo).trim()&&x.moveOutDate===end)));
+ if(related.length)throw new Error('Another settlement exists for this tenancy. Resolve duplicate settlement records first.');
+ const eligible=bills.filter(b=>{
+  if(b.flatId!==flat.id||!validMonth(b.month)||b.month<start.slice(0,7)||b.month>end.slice(0,7))return false;
+  if(b.tenantId!=null)return tenant?b.tenantId===tenant.id&&(!b.tenantName||wsNorm(b.tenantName)===name):m.tenantId!=null&&b.tenantId===m.tenantId&&wsNorm(b.tenantName)===name&&!tenants.some(t=>sameName(t)&&occupies(t,b.month));
+  if(tenant){
+   if(b.tenantName&&wsNorm(b.tenantName)!==name)return false;
+   if(b.tenantName)return billOwner(b,tenants)?.id===tenant.id;
+   return billBelongs(b,tenant,tenants);
+  }
+  return wsNorm(b.tenantName)===name&&!tenants.some(t=>sameName(t)&&occupies(t,b.month));
+ }).sort((a,b)=>a.month.localeCompare(b.month)||a.id-b.id);
+ const linked=Array.isArray(m.allocations)?m.allocations:[];
+ const priorRent=money(eligible.reduce((sum,b)=>sum+money(b.rentDepositApplied),0));
+ const trackedNonRent=money(linked.filter(a=>a.kind!=='rent').reduce((sum,a)=>sum+money(a.amount),0));
+ for(const a of linked){
+  if(!['rent','water','elec'].includes(a.kind)||!Number.isSafeInteger(a.billId)||!positive(a.amount))throw new Error('A previous deposit allocation is malformed; review the original settlement.');
+ }
+ for(const a of settlementRentCredits(m)){
+  const bill=eligible.find(b=>b.id===a.billId),recorded=money(linked.filter(x=>x.kind==='rent'&&x.billId===a.billId).reduce((sum,x)=>sum+money(x.amount),0));
+  if(!bill||money(bill.rentDepositApplied)<recorded)throw new Error('A linked deposit credit does not match its original invoice. Resolve this discrepancy before making another adjustment.');
+ }
+ // Existing credits (even from older backups without allocation links) consume the
+ // budget. An invoice already linked to another settlement cannot be adjusted here.
+ const otherLinkedIds=new Set(moveouts.filter(x=>x.id!==m.id).flatMap(x=>settlementRentCredits(x).map(a=>a.billId)));
+ const monthCounts=new Map();for(const b of eligible)monthCounts.set(b.month,(monthCounts.get(b.month)||0)+1);
+ const candidates=eligible.filter(b=>rentBalance(b)>0&&!otherLinkedIds.has(b.id)&&monthCounts.get(b.month)===1);
+ const moneyFields=['deposit','deductions','rentDue','currentMonthRent','painting','waterDue','elecDue','other'];
+ if(moneyFields.some(k=>m[k]!=null&&m[k]!==''&&!positive(m[k]))||m.deposit==null||m.deductions==null||m.refund==null||!Number.isFinite(Number(m.refund)))throw new Error('The prior settlement amounts are incomplete or invalid.');
+ const deposit=money(m.deposit),deductions=money(m.deductions),refund=money(m.refund),reportedRent=money(money(m.rentDue)+money(m.currentMonthRent));
+ const itemized=money(reportedRent+money(m.painting)+money(m.waterDue)+money(m.elecDue)+money(m.other));
+ const unitemized=money(Math.max(0,deductions-itemized));
+ const depositRoom=money(Math.max(0,deposit-priorRent-trackedNonRent));
+ // Preserve all other deductions. Previously reported rent has priority, as in the move-out wizard.
+ const consistent=refund===money(deposit-deductions)&&itemized<=deductions;
+ const alreadyMax=money(Math.max(0,Math.min(reportedRent-priorRent,depositRoom)));
+ const classifyMax=consistent?money(Math.max(0,Math.min(unitemized,depositRoom-alreadyMax))):0;
+ const refundStatus=wsNorm(m.refundStatus),explicitlyPaid=/\b(paid|refunded|completed|settled)\b/.test(refundStatus)&&!/(not paid|unpaid|pending|due)/.test(refundStatus);
+ const additionalMax=consistent&&!explicitlyPaid?money(Math.max(0,Math.min(refund,depositRoom-alreadyMax))):0;
+ return {m,flat,tenant,eligible,candidates,priorRent,trackedNonRent,reportedRent,deposit,deductions,refund,alreadyMax,classifyMax,additionalMax,
+  fingerprint:JSON.stringify({m,flatId:flat.id,tenant,eligible,related,otherLinkedIds:[...otherLinkedIds].sort((a,b)=>a-b)})};
+}
+function historicalAdjustmentPlan(ctx,mode,amounts){
+ const limit={existing:ctx.alreadyMax,classify:ctx.classifyMax,additional:ctx.additionalMax}[mode];
+ if(limit==null||limit<=0)throw new Error('No available deposit balance for this correction type.');
+ const entries=[];let total=0;
+ const seen=new Set();
+ for(const item of amounts){
+  const id=Number(item.billId),raw=Number(item.amount);
+  if(!Number.isFinite(raw)||raw<0||Math.abs(raw-money(raw))>0.000001)throw new Error('Enter non-negative amounts with up to two decimal places.');
+  if(raw===0)continue;
+  if(seen.has(id))throw new Error('Duplicate invoice selection.');seen.add(id);
+  const b=ctx.candidates.find(x=>x.id===id);
+  if(!b||money(raw)>rentBalance(b))throw new Error('Selected invoice is not eligible or the credit exceeds outstanding rent.');
+  total=money(total+money(raw));entries.push({billId:id,month:b.month,kind:'rent',amount:money(raw)});
+ }
+ if(total<=0)throw new Error('Enter a rent adjustment for at least one month.');
+ if(total>limit)throw new Error('Adjustment exceeds available deposit for this correction type ('+depositAmountText(limit)+').');
+ return {entries,total,newDeductions:money(ctx.deductions+(mode==='additional'?total:0)),newRefund:money(ctx.refund-(mode==='additional'?total:0))};
+}
+async function readHistoricalContext(id){
+ const [m,flats,tenants,bills,moveouts]=await Promise.all([g('moveouts',id),ga('flats'),ga('tenants'),ga('billing'),ga('moveouts')]);
+ return historicalSettlementContext(m,flats,tenants,bills,moveouts);
+}
+async function commitHistoricalRentCorrection(id,fingerprint,mode,amounts,reason){
+ if(!reason.trim())throw new Error('Enter a correction reason.');
+ const day=await getSetting('rentDueDay','1');
+ return atomic(['moveouts','flats','tenants','billing','auditLog'],async a=>{
+  const ctx=historicalSettlementContext(await a.get('moveouts',id),await a.all('flats'),await a.all('tenants'),await a.all('billing'),await a.all('moveouts'));
+  if(ctx.fingerprint!==fingerprint)throw new Error('Settlement or invoice records changed. Close and reopen the correction.');
+  const plan=historicalAdjustmentPlan(ctx,mode,amounts),now=new Date().toISOString();
+  const label={existing:'Linked previously deducted rent',classify:'Classified existing unitemized deduction as rent',additional:'Added rent deduction from unrefunded deposit'}[mode];
+  const allocation=plan.entries.map(x=>({...x,correctedAt:now}));
+  const before=ctx.m,after={...before,flatId:ctx.flat.id,tenantId:ctx.tenant?.id??before.tenantId??null,
+   allocations:[...(Array.isArray(before.allocations)?before.allocations:[]),...allocation],
+   rentDue:money(money(before.rentDue)+(mode==='existing'?0:plan.total)),
+   deductions:plan.newDeductions,refund:plan.newRefund,updatedAt:now,
+   rentCorrections:[...(Array.isArray(before.rentCorrections)?before.rentCorrections:[]),{at:now,mode,label,reason:reason.trim(),amount:plan.total,previousRefund:ctx.refund,newRefund:plan.newRefund,allocations:allocation}]};
+  if(mode==='additional')after.refundStatus='Due / not paid (revised)';
+  if(mode!=='existing')after.deductionReason=[before.deductionReason,label+' '+depositAmountText(plan.total)].filter(Boolean).join(' · ');
+  for(const item of plan.entries){
+   const b=ctx.candidates.find(x=>x.id===item.billId);
+   const updated=normalizeBill({...b,rentDepositApplied:money(money(b.rentDepositApplied)+item.amount),...(ctx.tenant&&b.tenantId==null?{tenantId:ctx.tenant.id,tenantName:ctx.tenant.name}:{}),updatedAt:now},day);
+   await a.put('billing',updated);
+   await a.add('auditLog',{ts:now,action:'correction',entity:'billing',entityId:b.id,details:{moveoutId:id,reason:reason.trim(),before:money(b.rentDepositApplied),after:updated.rentDepositApplied,amount:item.amount}});
+  }
+  await a.put('moveouts',after);
+  await a.add('auditLog',{ts:now,action:'correction',entity:'moveout',entityId:id,details:{reason:reason.trim(),mode,before,after}});
+  return after;
+ });
+}
+async function openHistoricalRentCorrection(id){
+ let ctx;
+ try{ctx=await readHistoricalContext(id)}catch(e){return openModal('Edit move-out · rent adjustment',`<p class="ws-warning">${esc(e.message)}</p><button class="btn btn-ghost btn-full" onclick="sendSavedMoveout(${id},'view')">Back to settlement</button>`)}
+ const defaultMode=ctx.alreadyMax>0?'existing':ctx.classifyMax>0?'classify':'additional';
+ const canEdit=ctx.candidates.length>0&&(ctx.alreadyMax>0||ctx.classifyMax>0||ctx.additionalMax>0);
+ openModal('Edit move-out · rent adjustment',`
+  <div class="ws-review">
+   <p><b>${esc(ctx.m.tenantName)} · ${esc(ctx.m.block)} — ${esc(ctx.m.flatNo)}</b><br><span class="ws-muted">Vacated ${esc(ctx.m.moveOutDate)}</span></p>
+   ${!ctx.tenant?'<p class="ws-warning">Legacy import: only named invoices matching the original flat and documented tenancy dates are shown. Verify the identity carefully.</p>':''}
+   <dl><dt>Original security deposit</dt><dd>${depositAmountText(ctx.deposit)}</dd><dt>Rent deduction already reported</dt><dd>${depositAmountText(ctx.reportedRent)}</dd><dt>Rent deposit credits already on invoices</dt><dd>${depositAmountText(ctx.priorRent)}</dd><dt>Current refund / balance</dt><dd>${depositAmountText(ctx.refund)}</dd></dl>
+   <p class="ws-muted">Existing credits count toward the limit even if the older report has no invoice links. Duplicate or ambiguous monthly invoices are not selectable. This correction never changes cash receipts or current occupancy.</p>
+   ${canEdit?`
+   <div class="fg"><label for="hist-mode" class="fl">Correction type</label>
+   <select class="fc" id="hist-mode">
+    <option value="existing" ${ctx.alreadyMax<=0?'disabled':''} ${defaultMode==='existing'?'selected':''}>Already deducted in original report · ${depositAmountText(ctx.alreadyMax)} available</option>
+    ${ctx.classifyMax>0?`<option value="classify" ${defaultMode==='classify'?'selected':''}>Previously deducted but not itemized · ${depositAmountText(ctx.classifyMax)}</option>`:''}
+    <option value="additional" ${ctx.additionalMax<=0?'disabled':''} ${defaultMode==='additional'?'selected':''}>Additional rent deduction · ${depositAmountText(ctx.additionalMax)} available</option>
+   </select></div>
+   <p id="hist-mode-hint" class="ws-warning"></p>
+   <div class="sh"><span class="st">Select rental months and credit amounts</span></div>
+   ${ctx.candidates.map(b=>`<div class="card" style="margin-bottom:8px">
+    <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(wsPeriod(b.month))}</b><span class="ws-muted">Invoice #${b.id}</span></div>
+    <dl><dt>Rent due</dt><dd>${depositAmountText(b.rentDue)}</dd><dt>Cash received</dt><dd>${depositAmountText(b.rentPaid)}</dd><dt>Previous deposit credit</dt><dd>${depositAmountText(b.rentDepositApplied)}</dd><dt>Outstanding</dt><dd>${depositAmountText(rentBalance(b))}</dd></dl>
+    <div class="fg"><label class="fl" for="hist-credit-${b.id}">Credit from deposit (₹)</label><div style="display:flex;gap:8px"><input class="fc hist-credit" id="hist-credit-${b.id}" data-id="${b.id}" type="number" inputmode="decimal" min="0" max="${rentBalance(b)}" step="0.01" value="0"><button class="btn btn-sm btn-outline hist-full" data-id="${b.id}" type="button">Full balance</button></div></div>
+   </div>`).join('')}
+   <div class="card"><dl><dt>New rent deposit credits</dt><dd id="hist-total">₹0</dd><dt>Revised total deductions</dt><dd id="hist-deductions">${depositAmountText(ctx.deductions)}</dd><dt id="hist-refund-label">Revised refund / balance</dt><dd id="hist-refund">${depositAmountText(ctx.refund)}</dd></dl></div>
+   <div class="fg"><label for="hist-reason" class="fl">Reason for correction *</label><textarea class="fc" id="hist-reason" rows="2" placeholder="e.g. November rent already deducted in original settlement"></textarea></div>
+   <div class="fg"><label><input type="checkbox" id="hist-confirm"> <span id="hist-confirm-label">I verified the original settlement and selected invoices.</span></label></div>
+   <p class="ws-error" id="hist-error" role="alert"></p>
+   <button class="btn btn-primary btn-full" id="hist-save" disabled>Save rent adjustment</button>`:
+   '<p class="ws-warning">No eligible outstanding invoices or available deposit remain. Existing credits will not be applied again. If an invoice is missing, create or verify the historical invoice first.</p>'}
+   <button class="btn btn-ghost btn-full" onclick="sendSavedMoveout(${id},'view')">Back to settlement</button>
+  </div>`);
+ if(!canEdit)return;
+ const el=x=>document.getElementById(x),mode=el('hist-mode'),reason=el('hist-reason'),check=el('hist-confirm'),save=el('hist-save'),error=el('hist-error');
+ const inputs=[...document.querySelectorAll('.hist-credit')];
+ const amounts=()=>inputs.map(i=>({billId:Number(i.dataset.id),amount:i.value||'0'}));
+ function update(){
+  const selected=mode.value,extra=selected==='additional';
+  el('hist-mode-hint').textContent=extra?'Adds a new rent deduction and reduces the refund. Use only when that part of the deposit has not been refunded.':selected==='classify'?'Reclassifies part of the existing total deduction as rent. Refund stays unchanged.':'Updates the invoices using rent already deducted in the original report. Refund stays unchanged.';
+  el('hist-confirm-label').textContent=extra?'I verified the refund has not been paid for this amount and the additional deduction is agreed.':'I verified the amount was already deducted from the deposit and the selected invoices are correct.';
+  const rawTotal=money(amounts().reduce((sum,x)=>sum+Number(x.amount),0));el('hist-total').textContent=depositAmountText(rawTotal);
+  el('hist-deductions').textContent=depositAmountText(ctx.deductions);el('hist-refund').textContent=depositAmountText(ctx.refund);
+  el('hist-refund-label').textContent=ctx.refund<0?'Amount tenant owes':'Refund due';
+  save.disabled=true;error.textContent='';
+  if(!rawTotal)return;
+  try{
+   const p=historicalAdjustmentPlan(ctx,selected,amounts());
+   el('hist-deductions').textContent=depositAmountText(p.newDeductions);el('hist-refund').textContent=depositAmountText(Math.abs(p.newRefund));el('hist-refund-label').textContent=p.newRefund<0?'Amount tenant owes':'Refund due';
+   save.disabled=!check.checked||!reason.value.trim()||mutationBusy;
+  }catch(e){error.textContent=e.message;}
+ }
+ mode.onchange=()=>{check.checked=false;inputs.forEach(i=>i.value='0');update()};
+ inputs.forEach(i=>i.oninput=()=>{check.checked=false;update()});
+ for(const button of document.querySelectorAll('.hist-full'))button.onclick=()=>{
+  const input=inputs.find(i=>i.dataset.id===button.dataset.id),limit={existing:ctx.alreadyMax,classify:ctx.classifyMax,additional:ctx.additionalMax}[mode.value],used=money(amounts().filter(x=>x.billId!==Number(input.dataset.id)).reduce((sum,x)=>sum+Number(x.amount),0));
+  input.value=money(Math.max(0,Math.min(Number(input.max),limit-used)));check.checked=false;update();
+ };
+ check.onchange=reason.oninput=update;
+ save.onclick=async()=>{
+  if(save.disabled||!check.checked||mutationBusy)return;
+  const selected=mode.value,entries=amounts(),why=reason.value.trim();
+  mutationBusy=true;save.disabled=true;mode.disabled=reason.disabled=check.disabled=true;inputs.forEach(i=>i.disabled=true);
+  try{
+   const saved=await commitHistoricalRentCorrection(id,ctx.fingerprint,selected,entries,why);
+   toast('✅ Rent adjustment saved to monthly billing');renderBilling();renderDash();showMoveOutReport(saved);
+  }catch(e){error.textContent=e.message;}
+  finally{mutationBusy=false;mode.disabled=reason.disabled=check.disabled=false;inputs.forEach(i=>i.disabled=false);check.checked=false;save.disabled=true;}
+ };
+ update();
+}
+
+
 async function deleteMoveOut(id){toast('Settlement history cannot be deleted. Retain the record for audit.');}
 
 async function exportMoveOutExcel(){
