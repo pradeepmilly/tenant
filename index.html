@@ -459,7 +459,7 @@ body.dark .f3-hero{background:linear-gradient(145deg,#193449,#185760)}body.dark 
     <h2 class="ws-heading">Tenant directory</h2>
     <div class="srch"><span class="srch-ico" aria-hidden="true">⌕</span><input type="search" placeholder="Search name, phone, building or flat…" oninput="renderTenants()" id="ten-srch" aria-label="Search tenants"></div>
     <div class="ws-date-row" style="margin:0 0 12px">
-     <select id="ten-status" class="fc" aria-label="Agreement status" onchange="renderTenants()"><option value="all">All active tenants</option><option value="renew">Renewal attention</option></select>
+     <select id="ten-status" class="fc" aria-label="Agreement status" onchange="renderTenants()"><option value="all">All active tenants</option><option value="renew">Renewal attention</option><option value="notice">On notice</option></select>
      <select id="ten-sort" class="fc" aria-label="Sort tenants" onchange="renderTenants()"><option value="name">Name A–Z</option><option value="flat">By building &amp; flat</option><option value="expiry">Earliest agreement end</option></select>
      <span id="ws-ten-count" class="ws-muted" role="status"></span>
     </div>
@@ -919,6 +919,34 @@ function billOwner(b,tenants){
   if(b.tenantName){const matches=tenants.filter(t=>t.flatId===b.flatId&&occupies(t,b.month)&&t.name.trim().toLowerCase()===b.tenantName.trim().toLowerCase());return matches.length===1?matches[0]:null}
   return tenantFor(tenants,b.flatId,b.month,null);
 }
+function noticeInfo(t,today=localDate()){
+ const days=parseInt(t?.noticePeriod,10),start=t?.noticeGivenDate;
+ if(!t||t.movedOut||!validDate(start)||![30,60,90].includes(days))return null;
+ const end=new Date(Date.parse(start+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
+ const left=Math.round((Date.parse(end+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);
+ return {start,end,days,left,label:left<0?Math.abs(left)+' days past notice end':left===0?'Notice ends today':left+' day'+(left===1?'':'s')+' left'};
+}
+function noticeBadge(t){const n=noticeInfo(t);return n?'<span class="badge '+(n.left<=0?'bg-red':n.left<=7?'bg-yellow':'bg-blue')+'">Notice · '+esc(n.label)+'</span>':''}
+function activeDepositPosition(t,tenants,bills){
+ const original=money(t?.deposit),own=bills.filter(b=>billBelongs(b,t,tenants)),credits=[];
+ let problem='';
+ for(const b of bills){
+  if(b.flatId!==t?.flatId)continue;
+  const kinds=['rent','water','elec'].filter(k=>money(b[k+'DepositApplied'])>0);
+  if(!kinds.length)continue;
+  if(!billBelongs(b,t,tenants)){
+   if(b.tenantId==null&&occupies(t,b.month)&&(!billOwner(b,tenants)||billOwner(b,tenants)?.id===t.id))problem='Ambiguous legacy deposit credit. Resolve its tenancy before continuing.';
+   continue;
+  }
+  if(!occupies(t,b.month))problem='A deposit credit is outside the tenancy period.';
+  for(const kind of kinds)credits.push({billId:b.id,month:b.month,kind,amount:money(b[kind+'DepositApplied']),source:'Before move-out'});
+ }
+ credits.sort((a,b)=>a.month.localeCompare(b.month)||a.billId-b.billId||a.kind.localeCompare(b.kind));
+ const rent=money(credits.filter(a=>a.kind==='rent').reduce((n,a)=>n+a.amount,0)),water=money(credits.filter(a=>a.kind==='water').reduce((n,a)=>n+a.amount,0)),elec=money(credits.filter(a=>a.kind==='elec').reduce((n,a)=>n+a.amount,0)),used=money(rent+water+elec);
+ if(used>original)problem='Existing deposit credits exceed the recorded original deposit.';
+ return {original,used,remaining:Math.max(0,money(original-used)),rent,water,elec,credits,own,problem};
+}
+function requireDepositPosition(t,tenants,bills){if(!t||t.movedOut)throw Error('Only active tenancies can use this action.');const p=activeDepositPosition(t,tenants,bills);if(p.problem)throw Error(p.problem);return p}
 function rentBalance(b){return Math.max(0,money(money(b.rentDue)-money(b.rentPaid)-money(b.rentDepositApplied)))}
 function utilityCash(b,type){return b[type+'CashPaid']!=null?money(b[type+'CashPaid']):b[type+'Status']==='Paid'?money(b[type+'Amount']):0}
 function utilityBalance(b,type){return Math.max(0,money(money(b[type+'Amount'])-utilityCash(b,type)-money(b[type+'DepositApplied'])))}
@@ -1258,6 +1286,7 @@ async function renderTenants(){
   // Filter tenants by building scope; moved-out tenants live in Vacated Tenants history, not here
   let tenants=allTenants.filter(t=>flatIds.has(t.flatId)&&!t.movedOut);
   if(q.trim()) tenants=tenants.filter(t=>wsMatches([t.name,t.phone,t.email,wsFlat(map.get(t.flatId))].join(' '),q));
+  if(mode==='notice')tenants=tenants.filter(t=>noticeInfo(t));
   if(mode==='renew')tenants=tenants.filter(t=>validDate(t.agreementEnd)&&t.agreementEnd<=cutoff);
   const compare=(a,b)=>String(a??'').localeCompare(String(b??''),'en',{numeric:true,sensitivity:'base'});
   tenants.sort((a,b)=>(sort==='flat'?compare(wsFlat(map.get(a.flatId)),wsFlat(map.get(b.flatId))):sort==='expiry'?compare(a.agreementEnd||'9999',b.agreementEnd||'9999'):0)||compare(a.name,b.name)||a.id-b.id);
@@ -1266,7 +1295,7 @@ async function renderTenants(){
   const el=document.getElementById('tenants-list');
   if(!tenants.length){
     const noneAtAll=allTenants.length===0;
-    el.innerHTML=`<div class="empty"><div class="eico">👤</div><div class="etitle">${noneAtAll?'No tenants yet':mode==='renew'?'No matching renewals':activeBuilding!=='All'&&!q?'No tenants in '+esc(activeBuilding):'No results'}</div><div class="esub">${noneAtAll?'Tap + to register a tenant':activeBuilding!=='All'&&!q?'Try a different building':'Try a different search'}</div></div>`;return;
+    el.innerHTML=`<div class="empty"><div class="eico">👤</div><div class="etitle">${noneAtAll?'No tenants yet':mode==='renew'?'No matching renewals':mode==='notice'?'No active notices':activeBuilding!=='All'&&!q?'No tenants in '+esc(activeBuilding):'No results'}</div><div class="esub">${noneAtAll?'Tap + to register a tenant':activeBuilding!=='All'&&!q?'Try a different building':'Try a different search'}</div></div>`;return;
   }
   const today=new Date();today.setHours(0,0,0,0);
   el.innerHTML=tenants.map(t=>{
@@ -1281,7 +1310,7 @@ async function renderTenants(){
         <div class="cinfo">
           <div class="cname">${esc(t.name)}</div>
           <div class="csub">${fl?`${esc(fl.block)} — ${esc(fl.flatNo)}`:'No flat'} · 📞 ${esc(t.phone||'—')}</div>
-          <div style="margin-top:4px">${stBadge}</div>
+          <div style="margin-top:4px">${stBadge} ${noticeBadge(t)}${noticeInfo(t)?'<div class="ws-muted">Expected move-out: '+esc(noticeInfo(t).end)+'</div>':''}</div>
         </div>
         <div class="cright">
           <div class="camt">₹${(parseFloat(t.rent)||0).toLocaleString('en-IN')}</div>
@@ -1290,7 +1319,7 @@ async function renderTenants(){
       </div>
       <div class="cact">
         <button class="btn btn-sm btn-ghost" onclick="viewTenant(${t.id})">👁 View</button>
-        <button class="btn btn-sm btn-outline" onclick="editTenant(${t.id})">✏️ Edit</button>
+        <button class="btn btn-sm btn-outline" onclick="editTenant(${t.id})">✏️ Edit</button><button class="btn btn-sm btn-outline" onclick="openNotice(${t.id})">${noticeInfo(t)?'Edit notice':'Record notice'}</button>
         <button class="btn btn-sm btn-ghost" style="color:var(--blue)" onclick="viewFlatLedger(${t.flatId})">📒 Ledger</button>
         <button class="btn btn-sm btn-ghost" style="color:var(--purple)" onclick="openDocuments(${t.id})">📁 Docs</button>
         <button class="btn btn-sm btn-ghost" style="color:var(--red);margin-left:auto" onclick="deleteTenant(${t.id},${jsAttr(t.name)})">🗑</button>
@@ -1429,12 +1458,17 @@ async function _doSaveTenant(flatId, name){
   };
 
   const currentId=editId;
-  await atomic(['tenants','flats','auditLog'],async a=>{
+  await atomic(['tenants','flats','billing','auditLog'],async a=>{
     const fl=await a.get('flats',flatId);if(!fl)throw new Error('Flat not found');
     const tenants=await a.all('tenants');
     if(tenants.some(t=>t.flatId===flatId&&!t.movedOut&&t.id!==currentId))throw new Error('Flat already occupied');
     let id=currentId,prev=null,updated;
-    if(id){prev=await a.get('tenants',id);if(!prev||prev.movedOut||prev.flatId!==flatId)throw new Error('Tenancy no longer editable');updated={...prev,...data,id};await a.put('tenants',updated)}
+    if(id){prev=await a.get('tenants',id);if(!prev||prev.movedOut||prev.flatId!==flatId)throw new Error('Tenancy no longer editable');updated={...prev,...data,id};
+    const bills=await a.all('billing'),p=activeDepositPosition(updated,tenants.map(t=>t.id===id?updated:t),bills);
+    const before=activeDepositPosition(prev,tenants,bills);
+    if(p.problem||p.used<before.used)throw Error(p.problem||'Tenant edit would detach existing deposit credits.');
+    if(updated.noticeGivenDate&&(updated.noticeGivenDate<updated.moveIn||updated.noticeGivenDate>localDate()))throw Error('Notice date must be within this tenancy.');
+    await a.put('tenants',updated)}
     else{updated={...data,createdAt:new Date().toISOString()};id=await a.add('tenants',updated)}
     await a.put('flats',{...fl,status:'Occupied',updatedAt:new Date().toISOString()});
     await a.add('auditLog',{ts:new Date().toISOString(),action:currentId?'edit':'create',entity:'tenant',entityId:id,details:{before:prev,after:updated}});
@@ -1444,6 +1478,29 @@ async function _doSaveTenant(flatId, name){
 
 }
 
+async function saveNotice(id,date,period,expected){
+ if(date&&(!validDate(date)||date>localDate()||!['30 days','60 days','90 days'].includes(period)))throw Error('Enter a valid notice date and period.');
+ return atomic(['tenants','auditLog'],async a=>{
+  const t=await a.get('tenants',id);if(!t||t.movedOut||JSON.stringify(t)!==expected)throw Error('Tenancy changed. Reopen notice.');
+  if(date&&date<t.moveIn)throw Error('Notice date cannot precede move-in.');
+  const next={...t,noticeGivenDate:date||'',noticePeriod:date?period:t.noticePeriod,updatedAt:new Date().toISOString()};
+  await a.put('tenants',next);await a.add('auditLog',{ts:next.updatedAt,action:date?'record notice':'cancel notice',entity:'tenant',entityId:id,details:{before:t.noticeGivenDate||'',after:date,period:next.noticePeriod}});return next;
+ });
+}
+async function openNotice(id){
+ const t=await g('tenants',id);if(!t||t.movedOut)return toast('Active tenant not found');
+ openModal('Tenant notice',`<p class="ws-muted">${esc(t.name)} · Record the date the tenant actually gave notice.</p>
+ <div class="fg"><label class="fl" for="notice-date">Notice received on</label><input class="fc" id="notice-date" type="date" min="${esc(t.moveIn||'')}" max="${localDate()}" value="${esc(t.noticeGivenDate||localDate())}"></div>
+ <div class="fg"><label class="fl" for="notice-duration">Notice period</label><select class="fc" id="notice-duration">${[30,60,90].map(d=>`<option value="${d} days" ${d===parseInt(t.noticePeriod,10)?'selected':''}>${d} days</option>`).join('')}</select></div>
+ <div class="ws-review" id="notice-preview" aria-live="polite"></div><p class="ws-muted">This is an expected date only. The flat remains occupied until you complete Move-out.</p>
+ <button class="btn btn-primary btn-full" id="notice-save">Save notice</button>
+ ${t.noticeGivenDate?'<button class="btn btn-outline btn-full" id="notice-cancel">Cancel recorded notice</button>':''}`);
+ const date=document.getElementById('notice-date'),period=document.getElementById('notice-duration'),preview=document.getElementById('notice-preview');
+ const update=()=>{const n=noticeInfo({...t,noticeGivenDate:date.value,noticePeriod:period.value});preview.textContent=n?'Expected move-out: '+n.end+' · '+n.label:'Select a valid date.'};date.oninput=period.onchange=update;update();
+ const save=(d)=>guarded(async()=>{if(d===null)return;await saveNotice(id,d,period.value,JSON.stringify(t));closeModal();toast(d?'Notice recorded':'Notice cancelled');renderTenants();renderDash();renderBilling();scheduleNotifications().catch(console.warn);});
+ document.getElementById('notice-save').onclick=()=>{if(!date.value)return toast('Select notice date');save(date.value)};
+ const cancel=document.getElementById('notice-cancel');if(cancel)cancel.onclick=()=>showConfirm('Cancel notice','Remove the active countdown? Existing rental invoices and deposit credits stay unchanged.',()=>save(''),'Cancel notice','↶');
+}
 async function editTenant(id){editId=id;const t=await g('tenants',id);openTenantForm(t)}
 
 async function viewTenant(id){
@@ -1477,7 +1534,9 @@ async function viewTenant(id){
       ${t.moveIn?`📅 Move-in: ${esc(t.moveIn)} → ${t.agreementEnd||'—'}<br>`:''}
       ${days!==null?`<span class="badge ${days<0?'bg-red':days<=30?'bg-yellow':'bg-green'}">${days<0?'Agreement Expired':days+'d left'}</span><br>`:''}
       ${t.deposit?`🏦 Deposit: ₹${parseFloat(t.deposit).toLocaleString('en-IN')}<br>`:''}
-      ${t.noticePeriod?`⏰ Notice: ${esc(t.noticePeriod)}<br>`:''}
+      ${t.noticePeriod?`⏰ Notice period: ${esc(t.noticePeriod)}<br>`:''}
+      ${noticeInfo(t)?`Notice given: ${esc(noticeInfo(t).start)} · Expected move-out: ${esc(noticeInfo(t).end)}<br>${noticeBadge(t)}<br>`:''}
+      ${!t.movedOut?`<button class="btn btn-sm btn-outline" onclick="openNotice(${t.id})">${noticeInfo(t)?'Edit notice':'Record notice'}</button><br>`:''}
       ${t.remarks?`📝 ${esc(t.remarks)}`:''}
     </div>
     <div style="margin-top:14px">
@@ -1546,9 +1605,10 @@ async function renderBilling(){
  if(run!==wsBillingRun||scope!==activeBuilding||mk!==monthKey())return;
  document.getElementById('bill-list').innerHTML=entries.map(({bill:b,flat:f,ten},i)=>{
   const rentDue=b?money(b.rentDue):rentForStay(ten.rent,ten,mk),status=b?statusFor(b,day):'No Entry',remaining=b?rentBalance(b):rentDue,water=b?utilityBalance(b,'water'):0,elec=b?utilityBalance(b,'elec'):0;
-  return `<div class="card"><div class="bill-row"><div><div class="cname">${esc(f.block)} — ${esc(f.flatNo)}</div><div class="bill-sub">${esc(ten?.name||b?.tenantName||'Unassigned tenancy')} · Rent due ₹${rentDue.toLocaleString('en-IN')}</div>${b?`<div class="bill-sub">Rent cash received ${depositAmountText(b.rentPaid)} · Rent balance ${depositAmountText(remaining)}</div>${money(b.rentDepositApplied)>0?`<div class="bill-sub" style="color:var(--purple);font-weight:800">🔐 Security deposit adjusted: ${depositAmountText(b.rentDepositApplied)}</div>`:''}`:''}</div><div>${b?depositRentBadge(b,day):'<span class="badge bg-yellow">No Entry</span>'}</div></div>
+  return `<div class="card"><div class="bill-row"><div><div class="cname">${esc(f.block)} — ${esc(f.flatNo)}</div><div class="bill-sub">${esc(ten?.name||b?.tenantName||'Unassigned tenancy')} · Rent due ₹${rentDue.toLocaleString('en-IN')}</div>${b?`<div class="bill-sub">${noticeInfo(ten)?noticeBadge(ten)+' · ':''}Rent cash received ${depositAmountText(b.rentPaid)} · Rent balance ${depositAmountText(remaining)}</div>${money(b.rentDepositApplied)>0?`<div class="bill-sub" style="color:var(--purple);font-weight:800">🔐 Security deposit adjusted: ${depositAmountText(b.rentDepositApplied)}</div>`:''}`:''}</div><div>${b?depositRentBadge(b,day):'<span class="badge bg-yellow">No Entry</span>'}</div></div>
   ${b?`<div class="util-row">${money(b.waterAmount)>0?`<span>💧 Balance ₹${water.toLocaleString('en-IN')}</span>`:''}${money(b.elecAmount)>0?`<span>⚡ Balance ₹${elec.toLocaleString('en-IN')}</span>`:''}${fees[i]>0?`<span style="color:var(--red)">⏰ Estimated late fee ₹${fees[i].toLocaleString('en-IN')} (not posted)</span>`:''}</div>`:''}
   <div class="cact">${b?(remaining>0?`<button class="btn btn-sm btn-green" onclick="wsOpenRent(${b.id})">Record rent</button>`:''):`<button class="btn btn-sm btn-amber" onclick="openBillForTenancy(${f.id},${ten.id})">+ Create invoice</button>`}
+  ${b&&remaining>0&&ten&&!ten.movedOut?`<button class="btn btn-sm btn-outline" onclick="openRentDeposit(${b.id})">🔐 Adjust from deposit</button>`: ''}
   ${b?`<button class="btn btn-sm btn-outline" onclick="editBill(${b.id})">✏️ Edit</button><button class="btn btn-sm btn-ghost" onclick="viewPaymentHistory(${b.id})">💳 Payments & credits</button>`:''}
   ${b&&water>0?`<button class="btn btn-sm btn-teal" onclick="quickPayUtil(${b.id},'water')">💧 Pay water</button>`:''}${b&&elec>0?`<button class="btn btn-sm btn-amber" onclick="quickPayUtil(${b.id},'elec')">⚡ Pay elec</button>`:''}
   <button class="btn btn-sm btn-ghost" onclick="viewFlatLedger(${f.id})">📒 Flat ledger</button>
@@ -1556,6 +1616,58 @@ async function renderBilling(){
   ${b&&ten?.phone&&cashCollected(b)>0?`<button class="btn btn-sm btn-ghost" onclick="sendReceiptWA(${b.id},${f.id})">📲 WA Receipt</button>`:''}
   </div></div>`;
  }).join('');
+}
+function depositInvoiceContext(b,tenants,bills){
+ const t=b&&billOwner(b,tenants);
+ if(!b||!t||t.movedOut||!occupies(t,b.month)||!billBelongs(b,t,tenants))throw Error('Invoice must belong unambiguously to an active tenancy.');
+ const p=requireDepositPosition(t,tenants,bills);
+ return {t,p,max:Math.min(rentBalance(b),p.remaining)};
+}
+async function applyRentDeposit(id,input,expected){
+ const amount=money(input.amount),reason=String(input.reason||'').trim();
+ if(!positive(input.amount)||amount<=0||Math.abs(Number(input.amount)-amount)>0.000001||!reason||!input.confirmed)throw Error('Enter a valid adjustment amount, reason and confirmation.');
+ const day=await getSetting('rentDueDay','1');
+ return atomic(['billing','tenants','auditLog'],async a=>{
+  const b=await a.get('billing',id),tenants=await a.all('tenants'),bills=await a.all('billing'),{t,p,max}=depositInvoiceContext(b,tenants,bills);
+  if(JSON.stringify([b,t,p.credits])!==expected)throw Error('Invoice or deposit balance changed. Reopen adjustment.');
+  if(amount>max)throw Error('Adjustment exceeds outstanding rent or available deposit.');
+  const now=new Date().toISOString(),credit={amount,date:localDate(),createdAt:now,reason};
+  const next=normalizeBill({...b,tenantId:t.id,tenantName:t.name,rentDepositApplied:money(money(b.rentDepositApplied)+amount),noticeDepositCredits:[...(b.noticeDepositCredits||[]),credit],updatedAt:now},day);
+  await a.put('billing',next);await a.add('auditLog',{ts:now,action:'active rent deposit adjustment',entity:'billing',entityId:id,details:{tenantId:t.id,month:b.month,amount,reason,depositBefore:p.remaining,depositAfter:money(p.remaining-amount)}});return next;
+ });
+}
+async function openRentDeposit(id){
+ try{
+ const [b,tenants,bills]=await Promise.all([g('billing',id),ga('tenants'),ga('billing')]),{t,p,max}=depositInvoiceContext(b,tenants,bills);
+ const expected=JSON.stringify([b,t,p.credits]);
+ openModal('Adjust rent from security deposit',`<p class="ws-muted">${esc(t.name)} · ${esc(wsPeriod(b.month))} ${noticeBadge(t)}</p>
+ <div class="ws-review"><dl><dt>Original security deposit</dt><dd>${wsMoney(p.original)}</dd><dt>Already adjusted</dt><dd>${wsMoney(p.used)}</dd><dt>Available deposit</dt><dd>${wsMoney(p.remaining)}</dd><dt>Outstanding rent</dt><dd>${wsMoney(rentBalance(b))}</dd></dl></div>
+ ${max<=0?'<p class="ws-warning">No available deposit or outstanding rent to adjust.</p>':`<form id="deposit-form"><div class="fg"><label class="fl" for="deposit-amount">Amount to adjust (₹)</label><input class="fc" id="deposit-amount" type="number" inputmode="decimal" min="0.01" max="${max}" step="0.01" value="${max}" required></div>
+ <div class="ws-review" id="deposit-preview" aria-live="polite"></div>
+ <div class="fg"><label class="fl" for="deposit-reason">Reason</label><textarea class="fc" id="deposit-reason" required maxlength="300">${noticeInfo(t)?'Rent adjusted from security deposit during notice period':'Rent adjusted from security deposit as agreed with tenant'}</textarea></div>
+ <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" id="deposit-confirm" required> I confirm this deduction has been agreed with the tenant.</label>
+ <p class="ws-muted">No cash receipt is created. The remaining deposit will be used at move-out.</p><p class="ws-error" id="deposit-error" role="alert"></p><button class="btn btn-primary btn-full" type="submit" id="deposit-submit">Confirm deposit adjustment</button></form>`}`);
+ if(max<=0)return;
+ const f=document.getElementById('deposit-form'),amt=document.getElementById('deposit-amount'),preview=document.getElementById('deposit-preview'),submit=document.getElementById('deposit-submit'),error=document.getElementById('deposit-error');
+ const update=()=>{const n=money(amt.value);preview.textContent=n>0&&n<=max?'Deposit left: '+wsMoney(p.remaining-n)+' · Rent left: '+wsMoney(rentBalance(b)-n):'Enter an amount up to '+wsMoney(max)};amt.oninput=update;update();
+ f.onsubmit=async e=>{e.preventDefault();if(!f.reportValidity()||mutationBusy)return;mutationBusy=true;submit.disabled=true;try{await applyRentDeposit(id,{amount:amt.value,reason:document.getElementById('deposit-reason').value,confirmed:document.getElementById('deposit-confirm').checked},expected);closeModal();toast('Rent adjusted from security deposit');renderBilling();renderDash()}catch(e){error.textContent=e.message}finally{mutationBusy=false;submit.disabled=false}};
+ }catch(e){toast(e.message)}
+}
+async function reverseActiveRentDeposit(id,index,reason,expected){
+ if(!String(reason||'').trim())throw Error('Correction reason required.');
+ const day=await getSetting('rentDueDay','1');
+ return atomic(['billing','tenants','auditLog'],async a=>{
+ const b=await a.get('billing',id),tenants=await a.all('tenants'),bills=await a.all('billing'),{t}=depositInvoiceContext(b,tenants,bills);
+ if(JSON.stringify(b)!==expected)throw Error('Invoice changed. Reopen payment history.');
+ const credit=b.noticeDepositCredits?.[index];if(!credit||credit.reversedAt||money(credit.amount)<=0||money(credit.amount)>money(b.rentDepositApplied))throw Error('Credit is unavailable.');
+ const now=new Date().toISOString(),next=normalizeBill({...b,rentDepositApplied:money(money(b.rentDepositApplied)-money(credit.amount)),noticeDepositCredits:b.noticeDepositCredits.map((c,i)=>i===index?{...c,reversedAt:now,reversalReason:reason}:c),updatedAt:now},day);
+ await a.put('billing',next);await a.add('auditLog',{ts:now,action:'active rent deposit reversal',entity:'billing',entityId:id,details:{tenantId:t.id,amount:credit.amount,reason}});return next;
+ });
+}
+async function openActiveDepositReversal(id,index){
+ const b=await g('billing',id),c=b?.noticeDepositCredits?.[index];if(!c||c.reversedAt)return toast('Credit unavailable');
+ openModal('Reverse deposit adjustment',`<p class="ws-warning">Return ${wsMoney(c.amount)} to the available deposit and reopen the same amount of rent. No money is transferred.</p><div class="fg"><label class="fl">Correction reason</label><textarea class="fc" id="active-credit-reason"></textarea></div><button class="btn btn-red btn-full" id="active-credit-reverse">Reverse adjustment</button>`);
+ document.getElementById('active-credit-reverse').onclick=()=>guarded(async()=>{await reverseActiveRentDeposit(id,index,document.getElementById('active-credit-reason').value,JSON.stringify(b));toast('Deposit adjustment reversed');viewPaymentHistory(id);renderBilling();renderDash()});
 }
 async function openBillForTenancy(flatId,tenantId){editId=null;await openBillForm(flatId);await populateBillTenancies();const el=document.getElementById('bf-tenant');if(el){el.value=String(tenantId);await onBillTenantChange()}}
 
@@ -2527,7 +2639,7 @@ async function exportExcel(){
     'Move-In':t.moveIn||'',
     'Agreement Duration':t.agreementDur||'',
     'Agreement End':t.agreementEnd||'',
-    'Notice Period':t.noticePeriod||'',
+    'Notice Period':t.noticePeriod||'','Notice Given Date':t.noticeGivenDate||'',
     'Remarks':t.remarks!=null?String(t.remarks):'',
   }}));
   XLSX.utils.book_append_sheet(wb,ws2,'Tenant_DB');
@@ -2736,7 +2848,7 @@ async function runImport(wb){
         moveIn:_fmtDate(row['Move-In']),
         agreementDur:String(row['Agreement Duration']||'11 months'),
         agreementEnd:_fmtDate(row['Agreement End']),
-        noticePeriod:String(row['Notice Period']||'30 days'),
+        noticePeriod:String(row['Notice Period']||'30 days'),noticeGivenDate:validDate(String(row['Notice Given Date']||''))?String(row['Notice Given Date']):'',
         remarks:String(row['Remarks']||''),
         createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()
       });
@@ -4647,10 +4759,11 @@ async function loadMoveOutDetails(flatId){
   const fl      = await g('flats',flatId);
   const ten     = (await ga('tenants')).find(t=>t.flatId===flatId&&!t.movedOut);
   const bills   = await ga('billing');
-  const deposit = parseFloat(ten?.deposit)||0;
-  const monthlyRent = money(ten?.rent??fl?.rent);
   const tenList=await ga('tenants');
-  const own=bills.filter(b=>billBelongs(b,ten,tenList));
+  const pos=activeDepositPosition(ten,tenList,bills);
+  const deposit=pos.remaining;
+  const monthlyRent = money(ten?.rent??fl?.rent);
+  const own=pos.own;
 
   // ── Calculate each deduction component ──────────────────────────────────
   // 1. Pending rent dues
@@ -4674,6 +4787,7 @@ async function loadMoveOutDetails(flatId){
 
   const el=document.getElementById('mo-details');
   if(!el||Number(document.getElementById('mo-flat')?.value)!==flatId)return;
+  if(!ten||pos.problem){el.innerHTML='<p class="ws-warning">'+esc(pos.problem||'No active tenant')+'</p>';return}
   moveoutPreviewBills=own;
 
   function deductRow(label, amt, editable=false, id='', hint=''){
@@ -4693,6 +4807,7 @@ async function loadMoveOutDetails(flatId){
 
   el.innerHTML=`
     <input type="hidden" id="mo-deposit-val" value="${deposit}">
+    <div class="ws-review"><dl><dt>Original deposit</dt><dd>${wsMoney(pos.original)}</dd><dt>Already adjusted against invoices</dt><dd>${wsMoney(pos.used)}</dd><dt>Remaining deposit for move-out</dt><dd>${wsMoney(deposit)}</dd></dl></div>
     <div style="background:var(--blue-lt);border-radius:9px;padding:11px 13px;margin:10px 0 12px">
       <div style="font-size:13px;font-weight:800;margin-bottom:4px">👤 ${esc(ten?.name||'No tenant')} · ${esc(fl.block)}—${esc(fl.flatNo)}</div>
     </div>
@@ -4711,7 +4826,7 @@ async function loadMoveOutDetails(flatId){
     </div>
 
     <div style="background:var(--green-lt);border-radius:9px;padding:9px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center">
-      <span style="font-size:13px;color:var(--green);font-weight:700">🔐 Less: Security Deposit</span>
+      <span style="font-size:13px;color:var(--green);font-weight:700">🔐 Less: Remaining Security Deposit</span>
       <span style="font-size:14px;font-weight:900;color:var(--green)">−₹${deposit.toLocaleString('en-IN')}</span>
     </div>
 
@@ -4776,36 +4891,40 @@ async function processMoveOut(flatId,deposit){
  const date=document.getElementById('mo-date')?.value,notes=document.getElementById('mo-notes')?.value||'';
  const fl=await g('flats',flatId),tenants=await ga('tenants'),ten=tenants.find(t=>t.flatId===flatId&&!t.movedOut);
  if(!fl||!ten||!validDate(date)||date<ten.moveIn||date>localDate()){toast('Check active tenancy and move-out date');return}
- const own=(await ga('billing')).filter(b=>billBelongs(b,ten,tenants));
+ const allBills=await ga('billing'),pos=activeDepositPosition(ten,tenants,allBills),own=pos.own;
+ if(pos.problem||pos.remaining!==money(deposit)){toast(pos.problem||'Deposit changed; reopen settlement');return}
  const unresolved=(await ga('billing')).filter(b=>b.flatId===flatId&&b.tenantId==null&&!billOwner(b,tenants)&&rentBalance(b)+utilityBalance(b,'water')+utilityBalance(b,'elec')>0);
  if(unresolved.length){toast('Resolve ambiguous outstanding legacy invoices before settling deposit');return}
  if(!own.some(b=>b.month===date.slice(0,7))){toast('Create the final rental-month invoice before move-out (including zero rent if waived)');return}
  if(own.some(b=>b.month>date.slice(0,7))){toast('Review invoices after the move-out month before settlement');return}
  const actualRent=money(own.reduce((sum,b)=>sum+rentBalance(b),0)),actualWater=money(own.reduce((sum,b)=>sum+utilityBalance(b,'water'),0)),actualElec=money(own.reduce((sum,b)=>sum+utilityBalance(b,'elec'),0));
  if(rentDue>actualRent||waterDue>actualWater||elecDue>actualElec){toast('Deductions exceed outstanding invoice charges');return}
- const dep=money(ten.deposit),ded=money(painting+rentDue+waterDue+elecDue+other),refund=money(dep-ded);
- const planned=planMoveoutDeposit(own,dep,{rent:rentDue,water:waterDue,elec:elecDue});
- const reason=[['Pending rent',rentDue],['Water',waterDue],['Electricity',elecDue],['Painting & cleaning',painting],['Other',other]].filter(([,v])=>v>0).map(([k,v])=>k+' ₹'+v.toLocaleString('en-IN')).join(' + ');
- showConfirm('Confirm Move-Out',`${ten.name}: ${refund>=0?'refund due':'tenant owes'} ₹${Math.abs(refund).toLocaleString('en-IN')}. Rent deposit credit: ${depositAmountText(planned.filter(a=>a.kind==='rent').reduce((s,a)=>s+a.amount,0))}. Deposit is applied oldest rent first, then water, electricity and other deductions. No cash refund is marked paid.`,()=>guarded(async()=>{
+ const dep=pos.original,ded=money(pos.used+painting+rentDue+waterDue+elecDue+other),refund=money(dep-ded);
+ const planned=planMoveoutDeposit(own,pos.remaining,{rent:rentDue,water:waterDue,elec:elecDue});
+ const reason=[['Prior deposit credits',pos.used],['Pending rent',rentDue],['Water',waterDue],['Electricity',elecDue],['Painting & cleaning',painting],['Other',other]].filter(([,v])=>v>0).map(([k,v])=>k+' ₹'+v.toLocaleString('en-IN')).join(' + ');
+ showConfirm('Confirm Move-Out',`${ten.name}: ${refund>=0?'refund due':'tenant owes'} ₹${Math.abs(refund).toLocaleString('en-IN')}. Prior credits: ${wsMoney(pos.used)}. Additional rent deposit credit: ${depositAmountText(planned.filter(a=>a.kind==='rent').reduce((s,a)=>s+a.amount,0))}. Deposit is applied oldest rent first, then water, electricity and other deductions. No cash refund is marked paid.`,()=>guarded(async()=>{
   const day=await getSetting('rentDueDay','1');
   const saved=await atomic(['flats','tenants','billing','moveouts','auditLog'],async a=>{
    const fresh=await a.get('tenants',ten.id),flat=await a.get('flats',flatId);if(!fresh||!flat||fresh.movedOut||fresh.flatId!==flatId||money(fresh.deposit)!==dep)throw new Error('Tenancy changed; reopen settlement');
-   const all=await a.all('tenants'),bills=(await a.all('billing')).filter(b=>billBelongs(b,fresh,all)).sort((x,y)=>x.month.localeCompare(y.month));
+   const all=await a.all('tenants'),freshPos=requireDepositPosition(fresh,all,await a.all('billing')),bills=freshPos.own;
+   if(JSON.stringify(freshPos.credits)!==JSON.stringify(pos.credits)||freshPos.remaining!==pos.remaining)throw Error('Deposit credits changed; reopen settlement');
    const nowR=money(bills.reduce((v,b)=>v+rentBalance(b),0)),nowW=money(bills.reduce((v,b)=>v+utilityBalance(b,'water'),0)),nowE=money(bills.reduce((v,b)=>v+utilityBalance(b,'elec'),0));
    if(nowR!==actualRent||nowW!==actualWater||nowE!==actualElec)throw new Error('Invoice balances changed; reopen settlement');
    if(!bills.some(b=>b.month===date.slice(0,7))||bills.some(b=>b.month>date.slice(0,7)))throw new Error('Rental periods changed; reopen settlement');
-   const allocations=planMoveoutDeposit(bills,dep,{rent:rentDue,water:waterDue,elec:elecDue});
-   if(JSON.stringify(allocations)!==JSON.stringify(planned))throw new Error('Invoice allocation changed; reopen settlement');
+   const newAllocations=planMoveoutDeposit(bills,freshPos.remaining,{rent:rentDue,water:waterDue,elec:elecDue});
+   if(JSON.stringify(newAllocations)!==JSON.stringify(planned))throw new Error('Invoice allocation changed; reopen settlement');
    const byId=new Map(bills.map(b=>[b.id,b])),changed=new Set();
-   for(const allocation of allocations){
+   const allocations=[...freshPos.credits,...newAllocations];
+   for(const allocation of newAllocations){
     const {billId,kind,amount}=allocation,b=byId.get(billId);
     b[kind+'DepositApplied']=money(money(b[kind+'DepositApplied'])+amount);
     // An identified legacy invoice stays linked to the vacating tenant after handover.
     if(b.tenantId==null){b.tenantId=fresh.id;b.tenantName=fresh.name;}
     b.updatedAt=new Date().toISOString();changed.add(billId);
    }
+   for(const c of freshPos.credits){const b=byId.get(c.billId);if(b.tenantId==null){b.tenantId=fresh.id;b.tenantName=fresh.name;changed.add(b.id)}}
    for(const id of changed)await a.put('billing',normalizeBill(byId.get(id),day));
-   const record={flatId,tenantId:fresh.id,tenantName:fresh.name,tenantPhone:fresh.phone||'',tenantEmail:fresh.email||'',persons:fresh.persons||0,monthlyRent:money(fresh.rent),moveInDate:fresh.moveIn,agreementDur:fresh.agreementDur,agreementEnd:fresh.agreementEnd,noticePeriod:fresh.noticePeriod,tenantRemarks:fresh.remarks,flatNo:flat.flatNo,block:flat.block,deposit:dep,deductions:ded,deductionReason:reason,refund,refundStatus:'Due / not paid',moveOutDate:date,notes,currentMonthRent:0,painting,rentDue,waterDue,elecDue,other,allocations,createdAt:new Date().toISOString()};
+   const record={flatId,tenantId:fresh.id,tenantName:fresh.name,tenantPhone:fresh.phone||'',tenantEmail:fresh.email||'',persons:fresh.persons||0,monthlyRent:money(fresh.rent),moveInDate:fresh.moveIn,agreementDur:fresh.agreementDur,agreementEnd:fresh.agreementEnd,noticePeriod:fresh.noticePeriod,tenantRemarks:fresh.remarks,flatNo:flat.flatNo,block:flat.block,deposit:dep,deductions:ded,deductionReason:reason,refund,refundStatus:'Due / not paid',moveOutDate:date,notes,currentMonthRent:0,painting,rentDue:money(rentDue+pos.rent),waterDue:money(waterDue+pos.water),elecDue:money(elecDue+pos.elec),other,allocations,priorDepositCredits:{rent:pos.rent,water:pos.water,elec:pos.elec,total:pos.used},noticeGivenDate:fresh.noticeGivenDate||'',createdAt:new Date().toISOString()};
    const id=await a.add('moveouts',record);await a.put('tenants',{...fresh,movedOut:true,moveOutDate:date,updatedAt:new Date().toISOString()});await a.put('flats',{...flat,status:'Vacant',updatedAt:new Date().toISOString()});await a.add('auditLog',{ts:new Date().toISOString(),action:'settlement',entity:'tenant',entityId:fresh.id,details:{moveoutId:id,allocations,refund}});return {...record,id};
   });toast('✅ Move-out recorded; refund is due, not paid');closeModal();renderDash();renderFlats();renderTenants();renderBilling();showMoveOutReport(saved)
  }),'Move Out','🚪');
@@ -4821,8 +4940,8 @@ function moveOutStatement(m,society){
   const refund=Number(m.refund??0);
   const deductions=[
     ['Current Month Rent',m.currentMonthRent],['Painting & Cleaning',m.painting],
-    ['Pending Rent Dues',m.rentDue],['Water Bill Pending',m.waterDue],
-    ['Electricity Bill Pending',m.elecDue],['Other Deductions',m.other]
+    ['Rent deductions (incl. earlier credits)',m.rentDue],['Water deductions',m.waterDue],
+    ['Electricity deductions',m.elecDue],['Other Deductions',m.other]
   ].filter(([,v])=>Number(v)>0);
   const rows=[
     ['row','Report No.',`MOR-${m.flatId||m.id||''}-${String(m.moveOutDate||'').replace(/-/g,'')}`],
@@ -4830,6 +4949,7 @@ function moveOutStatement(m,society){
     ...(Array.isArray(m.rentCorrections)&&m.rentCorrections.length?[['row','Last revised',String(m.rentCorrections.at(-1).at||'').slice(0,10)]]:[]),
     ['row','Tenant',m.tenantName||'—'],
     ['row','Flat',`${m.block||'—'} — ${m.flatNo||'—'}`],
+    ...(validDate(m.noticeGivenDate)?[['row','Notice Received',m.noticeGivenDate]]:[]),
     ['row','Move-Out Date',m.moveOutDate||'—'],
     ['row','Security Deposit Held',amount(m.deposit)],
     ['section','Deductions'],
@@ -4837,6 +4957,7 @@ function moveOutStatement(m,society){
     ['total','Total Deductions',(Number(m.deductions)>0?'−':'')+amount(m.deductions)],
     ['result',!Number.isFinite(refund)?'Settlement balance unavailable':refund>0?'Refund to Tenant':refund<0?'Amount to be paid by Tenant':'No Refund Due',amount(m.refund)]
   ];
+  if(money(m.priorDepositCredits?.total)>0)rows.push(['note','Earlier invoice deposit credits: '+amount(m.priorDepositCredits.total)+' (already included in total deductions; not charged again).']);
   if(m.refundStatus)rows.push(['row','Refund Status',f3RefundStatus(m)]);
   const f3r=f3Refund(m);
   if(f3r.due>0){rows.push(['row','Refund recorded paid',amount(f3r.paid)],['row','Refund remaining',amount(f3r.remaining)]);if(f3r.unverified)rows.push(['note','Historical refund status not verified.']);}
@@ -5029,7 +5150,7 @@ async function sendMoveOutWA(m){
   ];
   if(m.currentMonthRent>0) lines.push(`🏠 Current Month Rent  : −₹${m.currentMonthRent.toLocaleString('en-IN')}`);
   if(m.painting>0)  lines.push(`🎨 Painting & Cleaning : −₹${m.painting.toLocaleString('en-IN')}`);
-  if(m.rentDue>0)   lines.push(`💰 Pending Rent Dues   : −₹${m.rentDue.toLocaleString('en-IN')}`);
+  if(m.rentDue>0)   lines.push(`💰 Rent deductions (incl. earlier credits): −₹${m.rentDue.toLocaleString('en-IN')}`);
   if(m.waterDue>0)  lines.push(`💧 Water Bill Pending  : −₹${m.waterDue.toLocaleString('en-IN')}`);
   if(m.elecDue>0)   lines.push(`⚡ Electricity Pending  : −₹${m.elecDue.toLocaleString('en-IN')}`);
   if(m.other>0)     lines.push(`🔧 Other Deductions    : −₹${m.other.toLocaleString('en-IN')}`);
@@ -5737,6 +5858,11 @@ async function scheduleNotifications(){
   const thresh=parseInt(await getSetting('expiryDays','60'));
   const society=await getSetting('society','TMS');
 
+  const notices=(await ga('tenants')).filter(t=>noticeInfo(t)).sort((a,b)=>noticeInfo(a).left-noticeInfo(b).left);
+  if(notices.length){
+   const body=notices.slice(0,4).map(t=>t.name+': '+noticeInfo(t).label).join(' · ')+(notices.length>4?' · +'+(notices.length-4)+' more':'');
+   try{new Notification(society+' — Tenant notice countdown',{body,tag:'tenant-notice'});}catch(e){console.warn('Browser notifications unavailable',e)}
+  }
   // Overdue rents
   const bills=await ga('billing');
   const overdueDay=await getSetting('rentDueDay','1');const overdue=bills.filter(b=>isOverdue(b,overdueDay));
@@ -5767,7 +5893,7 @@ async function openNotificationSettings(){
   const perm=('Notification' in window)?Notification.permission:'not-supported';
   openModal('🔔 Notifications',`
     <div style="font-size:13px;color:var(--gray-600);margin-bottom:14px">
-      Get browser notifications for overdue rents, expiring agreements, and open maintenance requests.
+      Get browser notifications for tenant notice countdowns, overdue rents, expiring agreements, and maintenance. Notice countdowns also appear in the dashboard without notification permission; background delivery is not guaranteed.
     </div>
     <div style="background:var(--${perm==='granted'?'green':'amber'}-lt);border-radius:9px;padding:10px 13px;margin-bottom:14px;font-size:12px;font-weight:700;color:var(--${perm==='granted'?'green':'amber'})">
       Permission: ${perm==='granted'?'✅ Granted':perm==='denied'?'❌ Denied (enable in browser settings)':'⏳ Not requested'}
@@ -6095,6 +6221,7 @@ async function viewPaymentHistory(billId){
   const allPay=(await ga('payments')).filter(p=>p.billId===billId).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
   if(!bill)return toast('Invoice not found');
   const fl=await g('flats',bill.flatId);
+  const owner=billOwner(bill,await ga('tenants')),noticeCredits=Array.isArray(bill.noticeDepositCredits)?bill.noticeDepositCredits:[];
   const settlements=(await ga('moveouts')).filter(m=>m.flatId===bill.flatId&&settlementRentCredits(m).some(a=>a.billId===billId));
   openModal(`💳 Payments & credits — ${esc(bill.month)}`,`
     <div style="font-size:13px;font-weight:700;color:var(--gray-600);margin-bottom:10px">${esc(fl?.block||'')}—${esc(fl?.flatNo||'')} · Rent Due: ₹${(parseFloat(bill?.rentDue)||0).toLocaleString('en-IN')}</div>
@@ -6116,8 +6243,9 @@ async function viewPaymentHistory(billId){
       <dt>Rent adjusted with security deposit</dt><dd>${depositAmountText(bill.rentDepositApplied)}</dd>
       <dt>Rent outstanding</dt><dd>${depositAmountText(rentBalance(bill))}</dd>
     </dl><div style="margin-top:8px">${depositRentBadge(bill)}</div></div>
+    ${noticeCredits.length?`<div class="sh"><span class="st">Earlier deposit adjustments</span></div>${noticeCredits.map((c,i)=>`<div class="f3-ledger-row"><span><strong>${wsMoney(c.amount)} · ${esc(c.date||'')}</strong><small>${esc(c.reason||'')}${c.reversedAt?' · Reversed':owner?.movedOut?' · See settlement for current allocation':''}</small></span>${owner&&!owner.movedOut&&!c.reversedAt?`<button class="btn btn-sm btn-ghost" onclick="openActiveDepositReversal(${billId},${i})">Reverse</button>`:''}</div>`).join('')}`:''}
     ${settlements.map(m=>`<div style="margin-top:8px;padding:9px;background:var(--purple-lt);border-radius:8px"><b>Move-out on ${esc(m.moveOutDate)}</b> · ${depositAmountText(settlementRentCredits(m).filter(a=>a.billId===billId).reduce((n,a)=>n+a.amount,0))}<button class="btn btn-sm btn-ghost btn-full" onclick="sendSavedMoveout(${Number(m.id)},'view')">View settlement statement</button></div>`).join('')}
-    ${money(bill.rentDepositApplied)>0&&!settlements.length?'<p class="ws-muted">Existing deposit credit; linked settlement details are not available in this database.</p>':''}
+    ${money(bill.rentDepositApplied)>0&&!settlements.length&&!noticeCredits.length?'<p class="ws-muted">Existing deposit credit; linked settlement details are not available in this database.</p>':''}
   `);
 }
 
@@ -6404,6 +6532,10 @@ async function init(){
   await initDB();
   updateBuildingBar();
   renderDash();
+  let countdownDay=localDate();
+  const updateCountdown=()=>{const now=localDate();if(now!==countdownDay){countdownDay=now;refresh();scheduleNotifications().catch(console.warn)}};
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateCountdown()});
+  setInterval(updateCountdown,60000);
   setTimeout(async()=>{
     // Reconcile flat statuses: if a flat has a moveout record but no active tenant, mark it Vacant
     // Do not infer occupancy from matching tenant names; use explicit move-out workflow.
@@ -6477,7 +6609,8 @@ async function renderDash(){
  const v=f3Scope(allFlats,moveouts,tenants,bills,expenses),flatMap=new Map(v.flats.map(f=>[f.id,f])),t=f3PeriodTotals(v.bills,v.expenses,mk),cashpct=t.invoiced>0?Math.min(100,Math.max(0,t.rentCash/t.invoiced*100)):0,creditpct=t.invoiced>0?Math.min(100-cashpct,Math.max(0,t.depositCredit/t.invoiced*100)):0;
  const arrears=v.bills.filter(b=>isOverdue(b,day,today)).sort((a,b)=>dueDateFor(a,day).localeCompare(dueDateFor(b,day)));
  const renewals=v.tenants.filter(t=>!t.movedOut&&validDate(t.agreementEnd)&&t.agreementEnd<=wsRenewCutoff(lead)).sort((a,b)=>a.agreementEnd.localeCompare(b.agreementEnd));
- const openMaint=maintenance.filter(m=>flatMap.has(m.flatId)&&['Open','In Progress'].includes(m.status)).length,occupied=v.flats.filter(x=>x.status==='Occupied').length,held=f3Sum(v.tenants.filter(x=>!x.movedOut),x=>x.deposit),refund=f3Sum(v.moveouts,x=>f3Refund(x).remaining);
+ const notices=v.tenants.filter(t=>noticeInfo(t)).sort((a,b)=>noticeInfo(a).left-noticeInfo(b).left);
+ const openMaint=maintenance.filter(m=>flatMap.has(m.flatId)&&['Open','In Progress'].includes(m.status)).length,occupied=v.flats.filter(x=>x.status==='Occupied').length,held=f3Sum(v.tenants.filter(x=>!x.movedOut),x=>activeDepositPosition(x,tenants,bills).remaining),refund=f3Sum(v.moveouts,x=>f3Refund(x).remaining);
  const label=scope==='All'?'All buildings':scope;
  document.getElementById('hdr-sub').textContent=label+' · '+society;
  document.getElementById('dash-content').innerHTML=`
@@ -6488,11 +6621,12 @@ async function renderDash(){
  <div class="f3-kpis">
  ${f3Kpi('Overdue rent',wsMoney(f3Sum(arrears,rentBalance)),arrears.length+' open invoices','showReport("outstanding")','f3-negative')}
  ${f3Kpi('Occupied flats',occupied+'/'+v.flats.length,(v.flats.length-occupied)+' other flats','wsOpenFlats("Occupied")')}
- ${f3Kpi('Active deposits',wsMoney(held),'Deposit amounts recorded','openDepositLedger()')}
+ ${f3Kpi('Active deposits',wsMoney(held),'Remaining after invoice credits','openDepositLedger()')}
  ${f3Kpi('Refund balance',wsMoney(refund),'Includes unverified history','openDepositLedger()','f3-negative')}
  ${f3Kpi('Renewals',String(renewals.length),'Agreements needing attention','wsOpenRenewals()')}
  ${f3Kpi('Maintenance',String(openMaint),'Open requests','viewMaintenance()')}
  </div>
+ ${notices.length?`<section class="f3-panel" style="margin-bottom:14px"><div class="f3-panel-head"><div><h3>🔔 Tenants on notice · ${notices.length}</h3><p>Expected move-out dates and countdowns</p></div><button class="btn btn-sm btn-outline" onclick="openNoticeList()">View all</button></div>${notices.slice(0,5).map(t=>{const n=noticeInfo(t);return `<button class="ws-row" onclick="openNotice(${t.id})"><span><strong>${esc(t.name)} · ${esc(wsFlat(flatMap.get(t.flatId)))}</strong><small>Notice: ${n.start} · Expected: ${n.end}</small></span><b style="color:${n.left<=0?'var(--red)':n.left<=7?'var(--amber)':'var(--teal)'}">${esc(n.label)} ›</b></button>`}).join('')}</section>`:''}
  <div class="f3-actions">${wsActionButton('₹','Record rent','wsCurrentBilling()')}${wsActionButton('＋','Add tenant','openTenantForm()')}${wsActionButton('↗','Move-out','openMoveOutWizard()')}${wsActionButton('▤','Finance','gotoTab("finance")')}${wsActionButton('⇩','Backup','openBackupSettings()')}</div>
  <div class="f3-layout">${f3Chart(v.bills,v.expenses,mk)}
  <section class="f3-panel"><div class="f3-panel-head"><div><h3>Needs attention</h3><p>Overdue rent and upcoming renewals</p></div></div>
@@ -6503,6 +6637,7 @@ async function renderDash(){
  ${v.flats.length?'':'<div class="f3-panel"><h3>No flats yet</h3><p>Add a flat or restore your existing JSON backup.</p><button class="btn btn-primary" onclick="openFlatForm()">Add flat</button> <button class="btn btn-outline" onclick="openFullRestore()">Restore backup</button></div>'}
  <div class="f3-foot">APR Property Manager 3.0 · ASAP Automations · Developed by Pradeep Kumar<br>Local database · Backup before changing devices</div>`;
 }
+function openNoticeList(){gotoTab('tenants');document.getElementById('ten-status').value='notice';renderTenants()}
 function wsRenewDays(value){const days=Number(value);return Number.isInteger(days)&&days>=0&&days<=3650?days:60}
 function wsRenewCutoff(value){const d=new Date();d.setDate(d.getDate()+wsRenewDays(value));return localDate(d)}
 let wsFindRun=0;
@@ -6764,13 +6899,13 @@ async function renderFinance(){
  const [flats,tenants,bills,moveouts,expenses,payments]=await Promise.all(['flats','tenants','billing','moveouts','expenses','payments'].map(ga));
  if(run!==financeRun||scope!==activeBuilding)return;
  const v=f3Scope(flats,moveouts,tenants,bills,expenses),t=f3PeriodTotals(v.bills,v.expenses,mk);
- const held=f3Sum(v.tenants.filter(x=>!x.movedOut),x=>x.deposit),pending=f3Sum(v.moveouts,x=>f3Refund(x).remaining),unknown=v.moveouts.filter(x=>f3Refund(x).unverified).length;
+ const held=f3Sum(v.tenants.filter(x=>!x.movedOut),x=>activeDepositPosition(x,tenants,bills).remaining),pending=f3Sum(v.moveouts,x=>f3Refund(x).remaining),unknown=v.moveouts.filter(x=>f3Refund(x).unverified).length;
  document.getElementById('f3-summary').innerHTML=`<div class="f3-kpis">
  ${f3Kpi('Rent received',wsMoney(t.rentCash),'Actual recorded payments','f3FinanceReport("monthly")','f3-positive')}
  ${f3Kpi('Deposit credits',wsMoney(t.depositCredit),'Non-cash rent settlement','wsSetMonth(document.getElementById("f3-month").value,"Deposit")')}
  ${f3Kpi('Rent outstanding',wsMoney(t.outstanding),'Selected rental period','showReport("outstanding")','f3-negative')}
  ${f3Kpi('Expenses',wsMoney(t.expense),'Recorded expense period','f3FinanceReport("expenses")')}
- ${f3Kpi('Active deposits held',wsMoney(held),'Recorded tenant deposit amounts','openDepositLedger()')}
+ ${f3Kpi('Active deposits held',wsMoney(held),'Remaining after invoice credits','openDepositLedger()')}
  ${f3Kpi('Refunds to review',wsMoney(pending),unknown+' historical refund(s) unverified','openDepositLedger()','f3-negative')}
  </div><div class="f3-layout">${f3Chart(v.bills,v.expenses,mk)}
  <section class="f3-panel"><div class="f3-panel-head"><div><h3>Financial controls</h3><p>Reconcile, check, and correct records</p></div></div>
@@ -6784,13 +6919,13 @@ async function renderFinance(){
 }
 async function openDepositLedger(){
  const [flats,tenants,bills,moveouts,expenses]=await Promise.all(['flats','tenants','billing','moveouts','expenses'].map(ga));
- const v=f3Scope(flats,moveouts,tenants,bills,expenses),map=new Map(flats.map(x=>[x.id,x])),active=v.tenants.filter(t=>!t.movedOut),held=f3Sum(active,t=>t.deposit),pending=f3Sum(v.moveouts,m=>f3Refund(m).remaining);
- openModal('Security deposit ledger',`<div class="f3-kpis f3-two"><div class="f3-kpi"><span>Active deposits recorded</span><strong>${wsMoney(held)}</strong><small>Not verified bank receipts</small></div><div class="f3-kpi"><span>Refund balance to review</span><strong>${wsMoney(pending)}</strong><small>Includes unverified historical amounts</small></div></div>
+ const v=f3Scope(flats,moveouts,tenants,bills,expenses),map=new Map(flats.map(x=>[x.id,x])),active=v.tenants.filter(t=>!t.movedOut),held=f3Sum(active,t=>activeDepositPosition(t,tenants,bills).remaining),pending=f3Sum(v.moveouts,m=>f3Refund(m).remaining);
+ openModal('Security deposit ledger',`<div class="f3-kpis f3-two"><div class="f3-kpi"><span>Active deposit balance</span><strong>${wsMoney(held)}</strong><small>Not verified bank receipts</small></div><div class="f3-kpi"><span>Refund balance to review</span><strong>${wsMoney(pending)}</strong><small>Includes unverified historical amounts</small></div></div>
  <p class="ws-muted">This ledger uses your existing tenant deposits and settlements. No old transaction dates or refund confirmations are invented.</p>
  <div class="sh"><span class="st">Vacated tenants · refund accounts</span></div>
  ${v.moveouts.sort((a,b)=>String(b.moveOutDate).localeCompare(String(a.moveOutDate))).map(m=>{const r=f3Refund(m);return `<div class="f3-ledger-row"><span><strong>${esc(m.tenantName)} · ${esc(m.block)} / ${esc(m.flatNo)}</strong><small>${esc(m.moveOutDate)} · ${esc(f3RefundStatus(m))}</small></span><div><strong>${wsMoney(r.remaining)}</strong><button class="btn btn-sm btn-outline" onclick="openDepositAccount(${m.id})">Ledger</button></div></div>`}).join('')||'<p class="ws-muted">No saved move-out settlements.</p>'}
  <div class="sh"><span class="st">Active tenants</span></div>
- ${active.map(t=>`<div class="f3-ledger-row"><span><strong>${esc(t.name)}</strong><small>${esc(wsFlat(map.get(t.flatId)))} · Deposit amount on file</small></span><strong>${wsMoney(t.deposit)}</strong></div>`).join('')||'<p class="ws-muted">No active tenancies.</p>'}`);
+ ${active.map(t=>{const p=activeDepositPosition(t,tenants,bills);return `<div class="f3-ledger-row"><span><strong>${esc(t.name)}</strong><small>${esc(wsFlat(map.get(t.flatId)))} · Original ${wsMoney(p.original)} · Adjusted ${wsMoney(p.used)}${p.problem?' · ⚠ Review credits':''}</small></span><strong>${p.problem?'Review':wsMoney(p.remaining)}</strong></div>`}).join('')||'<p class="ws-muted">No active tenancies.</p>'}`);
 }
 async function openDepositAccount(id){
  const m=await g('moveouts',id);if(!m)return toast('Settlement not found');
@@ -6949,8 +7084,8 @@ function f3Integrity(bills,payments,moveouts){
  return issues;
 }
 async function openFinanceIntegrity(){
- const [b,p,m]=await Promise.all(['billing','payments','moveouts'].map(ga));const issues=f3Integrity(b,p,m);
- openModal('Financial integrity review',`<p class="ws-muted">All buildings · read-only checks. No records are automatically modified.</p>${issues.length?issues.map(x=>`<button class="ws-row" onclick="${x.id?'viewPaymentHistory('+x.id+')':'openDepositAccount('+x.moveout+')'}"><span><strong>${esc(x.label)}</strong><small>${x.id?'Invoice #'+x.id:'Settlement #'+x.moveout}</small></span><b>Review ›</b></button>`).join(''):'<div class="f3-panel"><strong>No discrepancies detected by these checks.</strong></div>'}<button class="btn btn-ghost btn-full" onclick="wsDataHealth()">General database health</button>`);
+ const [b,p,m]=await Promise.all(['billing','payments','moveouts'].map(ga));const issues=f3Integrity(b,p,m);const tenants=await ga('tenants');for(const t of tenants.filter(t=>!t.movedOut)){const pos=activeDepositPosition(t,tenants,b);if(pos.problem)issues.push({label:t.name+': '+pos.problem,tenant:t.id})}
+ openModal('Financial integrity review',`<p class="ws-muted">All buildings · read-only checks. No records are automatically modified.</p>${issues.length?issues.map(x=>`<button class="ws-row" onclick="${x.tenant?'viewTenant('+x.tenant+')':x.id?'viewPaymentHistory('+x.id+')':'openDepositAccount('+x.moveout+')'}"><span><strong>${esc(x.label)}</strong><small>${x.tenant?'Tenant #'+x.tenant:x.id?'Invoice #'+x.id:'Settlement #'+x.moveout}</small></span><b>Review ›</b></button>`).join(''):'<div class="f3-panel"><strong>No discrepancies detected by these checks.</strong></div>'}<button class="btn btn-ghost btn-full" onclick="wsDataHealth()">General database health</button>`);
 }
 
 window.addEventListener('unhandledrejection',e=>{console.error(e.reason);toast('⚠️ Operation failed. No success was confirmed.');});
