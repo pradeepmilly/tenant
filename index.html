@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="APR Residency">
-<title>APR Residency · Property Manager 3.0</title>
+<title>APR Residency · Property Manager 4.1</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -451,12 +451,12 @@ body.dark .f3-hero{background:linear-gradient(145deg,#193449,#185760)}body.dark 
     <div class="chips" id="flat-chips">
       <button class="chip active" onclick="setFlatFilter('All','flat-chips',this);renderFlats()">All</button>
       <button class="chip" onclick="setFlatFilter('Occupied','flat-chips',this);renderFlats()">🟢 Occupied</button>
-      <button class="chip" onclick="setFlatFilter('Vacant','flat-chips',this);renderFlats()">🔴 Vacant</button>
+      <button class="chip" onclick="setFlatFilter('Vacant','flat-chips',this);renderFlats()">🔴 Vacant</button><button class="chip" onclick="setFlatFilter('Booked','flat-chips',this);renderFlats()">🔐 Booked</button>
     </div>
     <div id="flats-list"></div>
   </div>
   <div class="pg" id="pg-tenants">
-    <h2 class="ws-heading">Tenant directory</h2>
+    <div class="sh"><h2 class="ws-heading">Tenant directory</h2><button class="btn btn-sm btn-outline" onclick="openBookings()">Bookings</button></div>
     <div class="srch"><span class="srch-ico" aria-hidden="true">⌕</span><input type="search" placeholder="Search name, phone, building or flat…" oninput="renderTenants()" id="ten-srch" aria-label="Search tenants"></div>
     <div class="ws-date-row" style="margin:0 0 12px">
      <select id="ten-status" class="fc" aria-label="Agreement status" onchange="renderTenants()"><option value="all">All active tenants</option><option value="renew">Renewal attention</option><option value="notice">On notice</option></select>
@@ -490,7 +490,7 @@ body.dark .f3-hero{background:linear-gradient(145deg,#193449,#185760)}body.dark 
     <div id="acct-summary"></div>
     <div id="bill-list"></div>
   </div>
-  <div class="pg" id="pg-finance"><div class="f3-intro"><div><h2>Finance</h2><p>Accounts, deposits and reconciliation</p></div><input class="fc" type="month" id="f3-month" aria-label="Finance period" onchange="renderFinance()"></div><div id="f3-summary"></div></div>
+  <div class="pg" id="pg-finance"><div class="f3-intro"><div><h2>Finance</h2><p>Accounting, rent and deposits</p></div><input class="fc" type="month" id="f3-month" aria-label="Finance period" onchange="renderFinance()"></div><div id="f3-summary"></div></div>
   <div class="pg" id="pg-more">
     <h2 class="ws-heading">Tools & reports</h2>
     <div class="ws-more-search"><div class="srch"><span class="srch-ico" aria-hidden="true">⌕</span><input type="search" id="ws-more-filter" aria-label="Filter tools" placeholder="Find a tool, e.g. PDF, Expenses, Backup…" oninput="wsMoreFilter(this.value)"></div>
@@ -974,7 +974,10 @@ function rentForStay(rent,t,month){if(!validMonth(month)||!t||!occupies(t,month)
 function jsAttr(v){return esc(JSON.stringify(String(v))).replace(/'/g,'&#39;')}
 // Multi-store operations are committed as a unit, and resolve only after commit.
 function atomic(stores,work){
- return new Promise((res,rej)=>{const tx=db.transaction(stores,'readwrite');let result,err;tx.oncomplete=()=>res(result);tx.onabort=()=>rej(err||tx.error||new Error('Transaction aborted'));tx.onerror=()=>{};const req=(r)=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const api={get:(st,id)=>req(tx.objectStore(st).get(id)),all:st=>req(tx.objectStore(st).getAll()),add:(st,d)=>req(tx.objectStore(st).add(d)),put:(st,d)=>req(tx.objectStore(st).put(d)),del:(st,id)=>req(tx.objectStore(st).delete(id)),clear:st=>req(tx.objectStore(st).clear())};Promise.resolve().then(()=>work(api)).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){rej(e)}})});
+ // Keep the source write, accounting source projection, and journal corrections in one transaction.
+ const syncAccounting=stores.some(st=>A4_STORES.includes(st));
+ if(syncAccounting)stores=[...new Set([...stores,...A4_STORES,'settings'])];
+ return new Promise((res,rej)=>{const tx=db.transaction(stores,'readwrite');let result,err;tx.oncomplete=()=>res(result);tx.onabort=()=>rej(err||tx.error||new Error('Transaction aborted'));tx.onerror=()=>{};const req=(r)=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const api={get:(st,id)=>req(tx.objectStore(st).get(id)),all:st=>req(tx.objectStore(st).getAll()),add:(st,d)=>req(tx.objectStore(st).add(d)),put:(st,d)=>req(tx.objectStore(st).put(d)),del:(st,id)=>req(tx.objectStore(st).delete(id)),clear:st=>req(tx.objectStore(st).clear())};Promise.resolve().then(()=>work(api)).then(async v=>{if(syncAccounting){await bkGuardSourceWrite(api);await a4AfterSourceWrite(api);}return v}).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){rej(e)}})});
 }
 let mutationBusy=false;
 async function guarded(task){if(mutationBusy){toast('Please wait for the current operation');return}mutationBusy=true;try{return await task()}catch(e){console.error(e);toast('⚠️ '+(e.message||'Operation failed'))}finally{mutationBusy=false}}
@@ -1051,10 +1054,10 @@ function setBillFilter(v,el){
 // FLATS (BUILDINGS)
 // ═══════════════════════════════════════════
 async function renderFlats(query=''){
-  let allFlats=await ga('flats');
+  let [allFlats,bookings,tenants]=await Promise.all([ga('flats'),bkGet(),ga('tenants')]);
   let flats=filterByBuilding(allFlats); // apply building filter first
   const q=query||document.getElementById('flat-srch')?.value||'';
-  if(flatFilter!=='All') flats=flats.filter(f=>f.status===flatFilter);
+  if(flatFilter==='Booked')flats=flats.filter(f=>bkPending(bookings,f.id));else if(flatFilter==='Vacant')flats=flats.filter(f=>f.status==='Vacant'&&!bkPending(bookings,f.id));else if(flatFilter!=='All') flats=flats.filter(f=>f.status===flatFilter);
   if(q) flats=flats.filter(f=>`${f.flatNo} ${f.block} ${f.floor} ${f.bedrooms}`.toLowerCase().includes(q.toLowerCase()));
 
   const el=document.getElementById('flats-list');
@@ -1064,7 +1067,7 @@ async function renderFlats(query=''){
     el.innerHTML=`<div class="empty"><div class="eico">🏗</div><div class="etitle">${noneAtAll?'No flats yet':noneInBldg?'No flats in '+activeBuilding:'No results'}</div><div class="esub">${noneAtAll||noneInBldg?'Tap + to add a flat':'Try a different search or filter'}</div></div>`;return;
   }
   el.innerHTML=flats.map(f=>{
-    const stc=f.status==='Occupied'?'bg-green':'bg-gray';
+    const booking=bkPending(bookings,f.id),ten=tenants.find(t=>t.flatId===f.id&&!t.movedOut);const stc=f.status==='Occupied'?'bg-green':'bg-gray';
     return`<div class="card">
       <div class="cb crow">
         <div class="cavatar" style="background:${f.status==='Occupied'?'var(--green)':'var(--gray-400)'}">🏠</div>
@@ -1072,7 +1075,7 @@ async function renderFlats(query=''){
           <div class="cname">${esc(f.block)} — ${esc(f.flatNo)}</div>
           <div class="csub">${esc(f.floor)} floor · ${esc(f.bedrooms)} · ${esc(f.furnishing||'')}</div>
           <div style="margin-top:4px;display:flex;gap:5px;flex-wrap:wrap">
-            <span class="badge ${stc}">${esc(f.status)}</span>
+            <span class="badge ${stc}">${esc(f.status)}</span>${booking?`<span class="badge bg-yellow">${f.status==='Occupied'?'Next tenant booked':'Reserved'}</span><div class="ws-muted">${esc(booking.name)} · ${esc(booking.moveIn)}</div>`:''}
             ${f.parking==='Yes'?'<span class="badge bg-teal">🚗 Parking</span>':''}
             ${f.balcony==='Yes'?'<span class="badge bg-blue">🌿 Balcony</span>':''}
           </div>
@@ -1084,7 +1087,7 @@ async function renderFlats(query=''){
         </div>
       </div>
       <div class="cact">
-        <button class="btn btn-sm btn-ghost" onclick="viewFlat(${f.id})">👁 View</button>
+        <button class="btn btn-sm btn-ghost" onclick="viewFlat(${f.id})">👁 View</button>${booking||noticeInfo(ten)||f.status==='Vacant'?`<button class="btn btn-sm btn-outline" onclick="openBooking(${f.id})">${booking?'View booking':'Book flat'}</button>`:''}
         <button class="btn btn-sm btn-outline" onclick="editFlat(${f.id})">✏️ Edit</button>
         <button class="btn btn-sm btn-ghost" style="color:var(--blue)" onclick="viewFlatLedger(${f.id})">📒 Ledger</button>
         <button class="btn btn-sm btn-ghost" style="color:var(--teal)" onclick="showWaterTrend(${f.id})">💧 Water</button>
@@ -1236,7 +1239,7 @@ async function editFlat(id){editId=id;const f=await g('flats',id);openFlatForm(f
 async function viewFlat(id){
   const f=await g('flats',id);
   const tenants=await ga('tenants');
-  const tenant=tenants.find(t=>t.flatId===id&&!t.movedOut);
+  const tenant=tenants.find(t=>t.flatId===id&&!t.movedOut),booking=bkPending(await bkGet(),id);
   openModal(`🏠 ${f.block} — ${f.flatNo}`,`
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:14px">
       <div class="scard"><div class="snum">₹${(parseFloat(f.rent)||0).toLocaleString('en-IN')}</div><div class="slbl">Rent/Month</div></div>
@@ -1255,6 +1258,7 @@ async function viewFlat(id){
       <div style="font-size:13px;margin-top:5px">${esc(tenant.name)} · 📞 ${esc(tenant.phone||'—')}</div>
       <div style="font-size:12px;color:var(--gray-600)">Move-in: ${tenant.moveIn||'—'} · End: ${tenant.agreementEnd||'—'}</div>
     </div>`:`<div style="margin-top:14px;padding:12px;background:var(--gray-100);border-radius:9px;font-size:13px;color:var(--gray-500)">No tenant registered</div>`}
+    ${booking||noticeInfo(tenant)||f.status==='Vacant'?`<div class="f3-panel" style="margin-top:12px">${booking?`<strong>Incoming tenant: ${esc(booking.name)}</strong><p class="ws-muted">${esc(booking.moveIn)} · Token ${wsMoney(booking.token)}</p>`:''}<button class="btn btn-outline btn-full" onclick="openBooking(${id})">${booking?'Review booking':'Book incoming tenant'}</button></div>`:''}
     <div style="display:flex;gap:9px;margin-top:14px">
       <button class="btn btn-outline btn-full" onclick="closeModal();editFlat(${id})">✏️ Edit</button>
       <button class="btn btn-primary btn-full" onclick="closeModal();gotoTab('billing')">💰 Billing</button>
@@ -1265,7 +1269,7 @@ async function viewFlat(id){
 
 async function deleteFlat(id,name){
  const related=(await Promise.all(['tenants','billing','payments','waterReadings','maintenance','moveouts','documents'].map(st=>ga(st)))).flat().some(r=>r.flatId===id);
- if(related){toast('⚠️ Cannot delete a flat with history. Keep it as Vacant.');return}
+ if(related||(await bkGet()).rows.some(b=>b.flatId===id)){toast('⚠️ Cannot delete a flat with tenancy or booking history.');return}
  showConfirm('Delete empty flat',`Remove "${name}"? Only flats without linked history can be deleted.`,async()=>guarded(async()=>{
   const flat=await g('flats',id);if(!flat)return;await del('flats',id);await auditLog('delete','flat',id,{before:flat});toast('Flat deleted');renderFlats();renderDash()
  }));
@@ -1278,7 +1282,7 @@ let wsTenantRun=0;
 async function renderTenants(){
   const run=++wsTenantRun,q=document.getElementById('ten-srch').value,scope=activeBuilding;
   const mode=document.getElementById('ten-status').value,sort=document.getElementById('ten-sort').value;
-  const [allTenants,allFlats,lead]=await Promise.all([ga('tenants'),ga('flats'),getSetting('expiryDays','60')]);
+  const [allTenants,allFlats,lead,bookings]=await Promise.all([ga('tenants'),ga('flats'),getSetting('expiryDays','60'),bkGet()]);
   if(run!==wsTenantRun||scope!==activeBuilding)return;
   const map=new Map(allFlats.map(f=>[f.id,f])),cutoff=wsRenewCutoff(lead);
   const flatIds=buildingFlatIds(allFlats); // building scope
@@ -1299,7 +1303,7 @@ async function renderTenants(){
   }
   const today=new Date();today.setHours(0,0,0,0);
   el.innerHTML=tenants.map(t=>{
-    const fl=allFlats.find(f=>f.id===t.flatId);
+    const fl=allFlats.find(f=>f.id===t.flatId),booking=bkPending(bookings,t.flatId);
     const ini=String(t.name??'').trim().split(/\s+/).map(w=>w[0]).join('').toUpperCase().slice(0,2);
     const end=t.agreementEnd?new Date(t.agreementEnd):null;
     const days=end?Math.ceil((end-today)/86400000):null;
@@ -1310,7 +1314,7 @@ async function renderTenants(){
         <div class="cinfo">
           <div class="cname">${esc(t.name)}</div>
           <div class="csub">${fl?`${esc(fl.block)} — ${esc(fl.flatNo)}`:'No flat'} · 📞 ${esc(t.phone||'—')}</div>
-          <div style="margin-top:4px">${stBadge} ${noticeBadge(t)}${noticeInfo(t)?'<div class="ws-muted">Expected move-out: '+esc(noticeInfo(t).end)+'</div>':''}</div>
+          <div style="margin-top:4px">${stBadge} ${noticeBadge(t)}${noticeInfo(t)?'<div class="ws-muted">Expected move-out: '+esc(noticeInfo(t).end)+'</div>':''}${booking?`<div class="ws-muted">Next tenant booked: ${esc(booking.name)} · ${esc(booking.moveIn)}</div>`:''}</div>
         </div>
         <div class="cright">
           <div class="camt">₹${(parseFloat(t.rent)||0).toLocaleString('en-IN')}</div>
@@ -1319,7 +1323,7 @@ async function renderTenants(){
       </div>
       <div class="cact">
         <button class="btn btn-sm btn-ghost" onclick="viewTenant(${t.id})">👁 View</button>
-        <button class="btn btn-sm btn-outline" onclick="editTenant(${t.id})">✏️ Edit</button><button class="btn btn-sm btn-outline" onclick="openNotice(${t.id})">${noticeInfo(t)?'Edit notice':'Record notice'}</button>
+        <button class="btn btn-sm btn-outline" onclick="editTenant(${t.id})">✏️ Edit</button><button class="btn btn-sm btn-outline" onclick="openNotice(${t.id})">${noticeInfo(t)?'Edit notice':'Record notice'}</button>${booking||noticeInfo(t)?`<button class="btn btn-sm btn-outline" onclick="openBooking(${t.flatId})">${booking?'View booking':'Book next tenant'}</button>`:''}
         <button class="btn btn-sm btn-ghost" style="color:var(--blue)" onclick="viewFlatLedger(${t.flatId})">📒 Ledger</button>
         <button class="btn btn-sm btn-ghost" style="color:var(--purple)" onclick="openDocuments(${t.id})">📁 Docs</button>
         <button class="btn btn-sm btn-ghost" style="color:var(--red);margin-left:auto" onclick="deleteTenant(${t.id},${jsAttr(t.name)})">🗑</button>
@@ -1333,7 +1337,7 @@ async function openTenantForm(data){
   const allFlats=await ga('flats');
   // Only Vacant flats are eligible for a new tenant; when editing, keep the tenant's
   // current flat selectable too even though it's Occupied (so they can view/save unchanged).
-  let flats=allFlats.filter(fl=>fl.status==='Vacant'||fl.id===f.flatId);
+  const bookings=await bkGet();let flats=allFlats.filter(fl=>(fl.status==='Vacant'&&!bkPending(bookings,fl.id))||fl.id===f.flatId);
   // When a building is active, show that building's flats first; others still available
   flats=flats.slice().sort((a,b)=>{
     const aMatch=activeBuilding==='All'||a.block===activeBuilding?0:1;
@@ -1364,11 +1368,11 @@ async function openTenantForm(data){
       <div class="fg"><label class="fl">Monthly Rent (₹)</label>
         <input class="fc" id="tf-rent" type="number" value="${f.rent||''}" placeholder="auto from flat"></div>
       <div class="fg"><label class="fl">Deposit (₹)</label>
-        <input class="fc" id="tf-deposit" type="number" value="${f.deposit||''}" placeholder="30000"></div>
+        <input class="fc" id="tf-deposit" type="number" ${f.bookingId!=null?'readonly':''} value="${f.deposit??''}" placeholder="30000"></div>
     </div>
     <div class="frow">
       <div class="fg"><label class="fl">Move-In Date</label>
-        <input class="fc" id="tf-movein" type="date" value="${f.moveIn||localDate()}" oninput="calcEnd()"></div>
+        <input class="fc" id="tf-movein" type="date" ${f.bookingId!=null?'readonly':''} value="${f.moveIn||localDate()}" oninput="calcEnd()"></div>
       <div class="fg"><label class="fl">Agreement Duration</label>
         <select class="fc" id="tf-dur" onchange="calcEnd()">
           ${['6 months','11 months','12 months','24 months'].map(x=>`<option ${f.agreementDur===x?'selected':''}>${x}</option>`).join('')}
@@ -1464,12 +1468,13 @@ async function _doSaveTenant(flatId, name){
     if(tenants.some(t=>t.flatId===flatId&&!t.movedOut&&t.id!==currentId))throw new Error('Flat already occupied');
     let id=currentId,prev=null,updated;
     if(id){prev=await a.get('tenants',id);if(!prev||prev.movedOut||prev.flatId!==flatId)throw new Error('Tenancy no longer editable');updated={...prev,...data,id};
+    if(prev.bookingId!=null&&(money(updated.deposit)!==money(prev.deposit)||updated.moveIn!==prev.moveIn))throw Error('Use booking deposit receipts and original handover date for booked tenants.');
     const bills=await a.all('billing'),p=activeDepositPosition(updated,tenants.map(t=>t.id===id?updated:t),bills);
     const before=activeDepositPosition(prev,tenants,bills);
     if(p.problem||p.used<before.used)throw Error(p.problem||'Tenant edit would detach existing deposit credits.');
     if(updated.noticeGivenDate&&(updated.noticeGivenDate<updated.moveIn||updated.noticeGivenDate>localDate()))throw Error('Notice date must be within this tenancy.');
     await a.put('tenants',updated)}
-    else{updated={...data,createdAt:new Date().toISOString()};id=await a.add('tenants',updated)}
+    else{if(bkPending(await bkRead(a),flatId))throw Error('Flat reserved by an incoming tenant. Use the booking move-in workflow.');updated={...data,createdAt:new Date().toISOString()};id=await a.add('tenants',updated)}
     await a.put('flats',{...fl,status:'Occupied',updatedAt:new Date().toISOString()});
     await a.add('auditLog',{ts:new Date().toISOString(),action:currentId?'edit':'create',entity:'tenant',entityId:id,details:{before:prev,after:updated}});
   });
@@ -1483,6 +1488,7 @@ async function saveNotice(id,date,period,expected){
  return atomic(['tenants','auditLog'],async a=>{
   const t=await a.get('tenants',id);if(!t||t.movedOut||JSON.stringify(t)!==expected)throw Error('Tenancy changed. Reopen notice.');
   if(date&&date<t.moveIn)throw Error('Notice date cannot precede move-in.');
+  if(!date&&bkPending(await bkRead(a),t.flatId))throw Error('Incoming booking exists. Cancel or resolve the booking before withdrawing this notice.');
   const next={...t,noticeGivenDate:date||'',noticePeriod:date?period:t.noticePeriod,updatedAt:new Date().toISOString()};
   await a.put('tenants',next);await a.add('auditLog',{ts:next.updatedAt,action:date?'record notice':'cancel notice',entity:'tenant',entityId:id,details:{before:t.noticeGivenDate||'',after:date,period:next.noticePeriod}});return next;
  });
@@ -1494,7 +1500,7 @@ async function openNotice(id){
  <div class="fg"><label class="fl" for="notice-duration">Notice period</label><select class="fc" id="notice-duration">${[30,60,90].map(d=>`<option value="${d} days" ${d===parseInt(t.noticePeriod,10)?'selected':''}>${d} days</option>`).join('')}</select></div>
  <div class="ws-review" id="notice-preview" aria-live="polite"></div><p class="ws-muted">This is an expected date only. The flat remains occupied until you complete Move-out.</p>
  <button class="btn btn-primary btn-full" id="notice-save">Save notice</button>
- ${t.noticeGivenDate?'<button class="btn btn-outline btn-full" id="notice-cancel">Cancel recorded notice</button>':''}`);
+ ${t.noticeGivenDate?`<button class="btn btn-outline btn-full" onclick="openBooking(${t.flatId})">Book incoming tenant</button><button class="btn btn-outline btn-full" id="notice-cancel">Cancel recorded notice</button>`:''}`);
  const date=document.getElementById('notice-date'),period=document.getElementById('notice-duration'),preview=document.getElementById('notice-preview');
  const update=()=>{const n=noticeInfo({...t,noticeGivenDate:date.value,noticePeriod:period.value});preview.textContent=n?'Expected move-out: '+n.end+' · '+n.label:'Select a valid date.'};date.oninput=period.onchange=update;update();
  const save=(d)=>guarded(async()=>{if(d===null)return;await saveNotice(id,d,period.value,JSON.stringify(t));closeModal();toast(d?'Notice recorded':'Notice cancelled');renderTenants();renderDash();renderBilling();scheduleNotifications().catch(console.warn);});
@@ -1534,6 +1540,7 @@ async function viewTenant(id){
       ${t.moveIn?`📅 Move-in: ${esc(t.moveIn)} → ${t.agreementEnd||'—'}<br>`:''}
       ${days!==null?`<span class="badge ${days<0?'bg-red':days<=30?'bg-yellow':'bg-green'}">${days<0?'Agreement Expired':days+'d left'}</span><br>`:''}
       ${t.deposit?`🏦 Deposit: ₹${parseFloat(t.deposit).toLocaleString('en-IN')}<br>`:''}
+      ${t.bookingId!=null?`<span class="ws-muted">Agreed deposit ${wsMoney(t.agreedDeposit)} · Received ${wsMoney(t.deposit)} · Remaining ${wsMoney(Math.max(0,money(t.agreedDeposit)-money(t.deposit)))}</span><br><button class="btn btn-sm btn-outline" onclick="viewBooking(${t.bookingId})">Booking / deposit receipts</button><br>`:t.deposit?`<button class="btn btn-sm btn-outline" onclick="a4VoucherForm('deposit',${t.id})">Confirm deposit receipt in accounting</button><br>`:''}
       ${t.noticePeriod?`⏰ Notice period: ${esc(t.noticePeriod)}<br>`:''}
       ${noticeInfo(t)?`Notice given: ${esc(noticeInfo(t).start)} · Expected move-out: ${esc(noticeInfo(t).end)}<br>${noticeBadge(t)}<br>`:''}
       ${!t.movedOut?`<button class="btn btn-sm btn-outline" onclick="openNotice(${t.id})">${noticeInfo(t)?'Edit notice':'Record notice'}</button><br>`:''}
@@ -4211,6 +4218,8 @@ function validateBackup(p){
    if(st==='documents'&&(typeof row.name!=='string'||typeof row.data!=='string'||typeof row.mimeType!=='string'))throw new Error('Invalid document record.');
   }
  }
+ const accountState=p.records.settings.find(r=>r.key===A4_KEY)?.value;if(accountState!==undefined)a4Validate(accountState);
+ const bookingState=p.records.settings.find(r=>r.key===BOOK_KEY)?.value;if(bookingState!==undefined){bkValidate(bookingState);bkCheckLinks(bookingState,p.records.flats,p.records.tenants)}else if(p.records.tenants.some(t=>t.bookingId!=null))throw Error('Backup missing incoming booking records');
  if(Object.prototype.hasOwnProperty.call(p,'integrity')){
   if(p.integrity?.algorithm!=='CRC32'||p.integrity.checksum!==backupChecksum(p))throw new Error('Backup checksum failed. The file may be damaged or altered.');
  }
@@ -4788,7 +4797,7 @@ async function loadMoveOutDetails(flatId){
   const el=document.getElementById('mo-details');
   if(!el||Number(document.getElementById('mo-flat')?.value)!==flatId)return;
   if(!ten||pos.problem){el.innerHTML='<p class="ws-warning">'+esc(pos.problem||'No active tenant')+'</p>';return}
-  moveoutPreviewBills=own;
+  moveoutPreviewBills=own;const incoming=bkPending(await bkGet(),flatId);
 
   function deductRow(label, amt, editable=false, id='', hint=''){
     if(amt===0&&!editable) return'';
@@ -4807,6 +4816,7 @@ async function loadMoveOutDetails(flatId){
 
   el.innerHTML=`
     <input type="hidden" id="mo-deposit-val" value="${deposit}">
+    ${incoming?`<div class="ws-review"><strong>Next tenant booked: ${esc(incoming.name)}</strong><p class="ws-muted">Planned move-in ${esc(incoming.moveIn)} · Token ${wsMoney(incoming.token)}. Current move-out and incoming deposit are separate. Automatic move-in starts no earlier than the next day. For a confirmed same-day handover, use Confirm actual move-in.</p></div>`:''}
     <div class="ws-review"><dl><dt>Original deposit</dt><dd>${wsMoney(pos.original)}</dd><dt>Already adjusted against invoices</dt><dd>${wsMoney(pos.used)}</dd><dt>Remaining deposit for move-out</dt><dd>${wsMoney(deposit)}</dd></dl></div>
     <div style="background:var(--blue-lt);border-radius:9px;padding:11px 13px;margin:10px 0 12px">
       <div style="font-size:13px;font-weight:800;margin-bottom:4px">👤 ${esc(ten?.name||'No tenant')} · ${esc(fl.block)}—${esc(fl.flatNo)}</div>
@@ -4925,8 +4935,8 @@ async function processMoveOut(flatId,deposit){
    for(const c of freshPos.credits){const b=byId.get(c.billId);if(b.tenantId==null){b.tenantId=fresh.id;b.tenantName=fresh.name;changed.add(b.id)}}
    for(const id of changed)await a.put('billing',normalizeBill(byId.get(id),day));
    const record={flatId,tenantId:fresh.id,tenantName:fresh.name,tenantPhone:fresh.phone||'',tenantEmail:fresh.email||'',persons:fresh.persons||0,monthlyRent:money(fresh.rent),moveInDate:fresh.moveIn,agreementDur:fresh.agreementDur,agreementEnd:fresh.agreementEnd,noticePeriod:fresh.noticePeriod,tenantRemarks:fresh.remarks,flatNo:flat.flatNo,block:flat.block,deposit:dep,deductions:ded,deductionReason:reason,refund,refundStatus:'Due / not paid',moveOutDate:date,notes,currentMonthRent:0,painting,rentDue:money(rentDue+pos.rent),waterDue:money(waterDue+pos.water),elecDue:money(elecDue+pos.elec),other,allocations,priorDepositCredits:{rent:pos.rent,water:pos.water,elec:pos.elec,total:pos.used},noticeGivenDate:fresh.noticeGivenDate||'',createdAt:new Date().toISOString()};
-   const id=await a.add('moveouts',record);await a.put('tenants',{...fresh,movedOut:true,moveOutDate:date,updatedAt:new Date().toISOString()});await a.put('flats',{...flat,status:'Vacant',updatedAt:new Date().toISOString()});await a.add('auditLog',{ts:new Date().toISOString(),action:'settlement',entity:'tenant',entityId:fresh.id,details:{moveoutId:id,allocations,refund}});return {...record,id};
-  });toast('✅ Move-out recorded; refund is due, not paid');closeModal();renderDash();renderFlats();renderTenants();renderBilling();showMoveOutReport(saved)
+   const id=await a.add('moveouts',record);await a.put('tenants',{...fresh,movedOut:true,moveOutDate:date,updatedAt:new Date().toISOString()});await a.put('flats',{...flat,status:'Vacant',updatedAt:new Date().toISOString()});await a.add('auditLog',{ts:new Date().toISOString(),action:'settlement',entity:'tenant',entityId:fresh.id,details:{moveoutId:id,allocations,refund}});const incoming=await bkTryAutoTx(a,flatId);return {...record,id,incomingTenantId:incoming};
+  });toast(saved.incomingTenantId?'✅ Move-out recorded; incoming tenant activated':'✅ Move-out recorded; refund is due, not paid');closeModal();renderDash();renderFlats();renderTenants();renderBilling();showMoveOutReport(saved)
  }),'Move Out','🚪');
 }
 
@@ -6531,9 +6541,9 @@ async function init(){
   checkPinOnLoad();       // show PIN screen if set
   await initDB();
   updateBuildingBar();
-  renderDash();
+  await bkRunAuto();renderDash();
   let countdownDay=localDate();
-  const updateCountdown=()=>{const now=localDate();if(now!==countdownDay){countdownDay=now;refresh();scheduleNotifications().catch(console.warn)}};
+  const updateCountdown=()=>{const now=localDate();if(now!==countdownDay){countdownDay=now;refresh();scheduleNotifications().catch(console.warn)}bkRunAuto().catch(console.warn)};
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateCountdown()});
   setInterval(updateCountdown,60000);
   setTimeout(async()=>{
@@ -6603,7 +6613,7 @@ function wsCurrentBilling(){wsSetMonth(localDate().slice(0,7))}
 let wsDashRun=0;
 async function renderDash(){
  const run=++wsDashRun,scope=activeBuilding,mk=localDate().slice(0,7),today=localDate();
- const [allFlats,tenants,bills,maintenance,day,lead,society,expenses,moveouts]=await Promise.all([ga('flats'),ga('tenants'),ga('billing'),ga('maintenance'),getSetting('rentDueDay','1'),getSetting('expiryDays','60'),getSetting('society','APR Residency'),ga('expenses'),ga('moveouts')]);
+ const [allFlats,tenants,bills,maintenance,day,lead,society,expenses,moveouts,bookings]=await Promise.all([ga('flats'),ga('tenants'),ga('billing'),ga('maintenance'),getSetting('rentDueDay','1'),getSetting('expiryDays','60'),getSetting('society','APR Residency'),ga('expenses'),ga('moveouts'),bkGet()]);
  if(run!==wsDashRun||scope!==activeBuilding)return;
  if(tab==='finance')renderFinance();
  const v=f3Scope(allFlats,moveouts,tenants,bills,expenses),flatMap=new Map(v.flats.map(f=>[f.id,f])),t=f3PeriodTotals(v.bills,v.expenses,mk),cashpct=t.invoiced>0?Math.min(100,Math.max(0,t.rentCash/t.invoiced*100)):0,creditpct=t.invoiced>0?Math.min(100-cashpct,Math.max(0,t.depositCredit/t.invoiced*100)):0;
@@ -6611,6 +6621,7 @@ async function renderDash(){
  const renewals=v.tenants.filter(t=>!t.movedOut&&validDate(t.agreementEnd)&&t.agreementEnd<=wsRenewCutoff(lead)).sort((a,b)=>a.agreementEnd.localeCompare(b.agreementEnd));
  const notices=v.tenants.filter(t=>noticeInfo(t)).sort((a,b)=>noticeInfo(a).left-noticeInfo(b).left);
  const openMaint=maintenance.filter(m=>flatMap.has(m.flatId)&&['Open','In Progress'].includes(m.status)).length,occupied=v.flats.filter(x=>x.status==='Occupied').length,held=f3Sum(v.tenants.filter(x=>!x.movedOut),x=>activeDepositPosition(x,tenants,bills).remaining),refund=f3Sum(v.moveouts,x=>f3Refund(x).remaining);
+ const reserved=bookings.rows.filter(b=>b.status==='pending'&&flatMap.has(b.flatId)).sort((a,b)=>a.moveIn.localeCompare(b.moveIn));
  const label=scope==='All'?'All buildings':scope;
  document.getElementById('hdr-sub').textContent=label+' · '+society;
  document.getElementById('dash-content').innerHTML=`
@@ -6627,6 +6638,7 @@ async function renderDash(){
  ${f3Kpi('Maintenance',String(openMaint),'Open requests','viewMaintenance()')}
  </div>
  ${notices.length?`<section class="f3-panel" style="margin-bottom:14px"><div class="f3-panel-head"><div><h3>🔔 Tenants on notice · ${notices.length}</h3><p>Expected move-out dates and countdowns</p></div><button class="btn btn-sm btn-outline" onclick="openNoticeList()">View all</button></div>${notices.slice(0,5).map(t=>{const n=noticeInfo(t);return `<button class="ws-row" onclick="openNotice(${t.id})"><span><strong>${esc(t.name)} · ${esc(wsFlat(flatMap.get(t.flatId)))}</strong><small>Notice: ${n.start} · Expected: ${n.end}</small></span><b style="color:${n.left<=0?'var(--red)':n.left<=7?'var(--amber)':'var(--teal)'}">${esc(n.label)} ›</b></button>`}).join('')}</section>`:''}
+ <section class="f3-panel" style="margin-bottom:14px"><div class="f3-panel-head"><div><h3>Upcoming move-ins · ${reserved.length}</h3><p>Reservations and token advances</p></div><button class="btn btn-sm btn-outline" onclick="openBookings()">Bookings ›</button></div>${reserved.slice(0,5).map(b=>`<button class="ws-row" onclick="viewBooking(${b.id})"><span><strong>${esc(b.name)} · ${esc(wsFlat(flatMap.get(b.flatId)))}</strong><small>${esc(b.moveIn)} · ${esc(bkStatus(b,tenants))}</small></span><b>${wsMoney(b.token)} ›</b></button>`).join('')||'<p class="ws-muted">No upcoming bookings.</p>'}</section>
  <div class="f3-actions">${wsActionButton('₹','Record rent','wsCurrentBilling()')}${wsActionButton('＋','Add tenant','openTenantForm()')}${wsActionButton('↗','Move-out','openMoveOutWizard()')}${wsActionButton('▤','Finance','gotoTab("finance")')}${wsActionButton('⇩','Backup','openBackupSettings()')}</div>
  <div class="f3-layout">${f3Chart(v.bills,v.expenses,mk)}
  <section class="f3-panel"><div class="f3-panel-head"><div><h3>Needs attention</h3><p>Overdue rent and upcoming renewals</p></div></div>
@@ -6635,7 +6647,7 @@ async function renderDash(){
  ${!arrears.length&&!renewals.length?'<p>No overdue rent or upcoming renewals in this view.</p>':''}
  <button class="btn btn-ghost" onclick="openFinanceIntegrity()">Check financial integrity</button></section></div>
  ${v.flats.length?'':'<div class="f3-panel"><h3>No flats yet</h3><p>Add a flat or restore your existing JSON backup.</p><button class="btn btn-primary" onclick="openFlatForm()">Add flat</button> <button class="btn btn-outline" onclick="openFullRestore()">Restore backup</button></div>'}
- <div class="f3-foot">APR Property Manager 3.0 · ASAP Automations · Developed by Pradeep Kumar<br>Local database · Backup before changing devices</div>`;
+ <div class="f3-foot">APR Property Manager 4.1 · ASAP Automations · Developed by Pradeep Kumar<br>Local database · Backup before changing devices</div>`;
 }
 function openNoticeList(){gotoTab('tenants');document.getElementById('ten-status').value='notice';renderTenants()}
 function wsRenewDays(value){const days=Number(value);return Number.isInteger(days)&&days>=0&&days<=3650?days:60}
@@ -6900,7 +6912,7 @@ async function renderFinance(){
  if(run!==financeRun||scope!==activeBuilding)return;
  const v=f3Scope(flats,moveouts,tenants,bills,expenses),t=f3PeriodTotals(v.bills,v.expenses,mk);
  const held=f3Sum(v.tenants.filter(x=>!x.movedOut),x=>activeDepositPosition(x,tenants,bills).remaining),pending=f3Sum(v.moveouts,x=>f3Refund(x).remaining),unknown=v.moveouts.filter(x=>f3Refund(x).unverified).length;
- document.getElementById('f3-summary').innerHTML=`<div class="f3-kpis">
+ document.getElementById('f3-summary').innerHTML=`<section class="f3-panel" style="margin-bottom:14px"><div class="f3-panel-head"><div><h3>Accounting workspace</h3><p>Double-entry journals, historical migration and financial statements</p></div></div><button class="btn btn-primary btn-full" onclick="openAccounting()">Open accounting →</button></section><div class="f3-kpis">
  ${f3Kpi('Rent received',wsMoney(t.rentCash),'Actual recorded payments','f3FinanceReport("monthly")','f3-positive')}
  ${f3Kpi('Deposit credits',wsMoney(t.depositCredit),'Non-cash rent settlement','wsSetMonth(document.getElementById("f3-month").value,"Deposit")')}
  ${f3Kpi('Rent outstanding',wsMoney(t.outstanding),'Selected rental period','showReport("outstanding")','f3-negative')}
@@ -7086,6 +7098,613 @@ function f3Integrity(bills,payments,moveouts){
 async function openFinanceIntegrity(){
  const [b,p,m]=await Promise.all(['billing','payments','moveouts'].map(ga));const issues=f3Integrity(b,p,m);const tenants=await ga('tenants');for(const t of tenants.filter(t=>!t.movedOut)){const pos=activeDepositPosition(t,tenants,b);if(pos.problem)issues.push({label:t.name+': '+pos.problem,tenant:t.id})}
  openModal('Financial integrity review',`<p class="ws-muted">All buildings · read-only checks. No records are automatically modified.</p>${issues.length?issues.map(x=>`<button class="ws-row" onclick="${x.tenant?'viewTenant('+x.tenant+')':x.id?'viewPaymentHistory('+x.id+')':'openDepositAccount('+x.moveout+')'}"><span><strong>${esc(x.label)}</strong><small>${x.tenant?'Tenant #'+x.tenant:x.id?'Invoice #'+x.id:'Settlement #'+x.moveout}</small></span><b>Review ›</b></button>`).join(''):'<div class="f3-panel"><strong>No discrepancies detected by these checks.</strong></div>'}<button class="btn btn-ghost btn-full" onclick="wsDataHealth()">General database health</button>`);
+}
+
+// APR Accounting 4.0 — embedded ledger; source records and accounting update together.
+const A4_KEY='apr:accounting:v1', A4_STORES=['flats','tenants','billing','payments','expenses','moveouts'];
+const A4_BASE={
+ '1100':['Cash / bank clearing','asset'],'1200':['Tenant receivables','asset'],'1250':['Deposit receipts awaiting confirmation','asset'],'1290':['Historical cash / payment clearing','asset'],
+ '2100':['Security deposit liability','liability'],'2150':['Booking token advances','liability'],'2200':['Refunds payable','liability'],'2300':['Expenses payable / payment clearing','liability'],'2390':['Unclassified settlement clearing','liability'],
+ '3100':['Opening balance equity','equity'],'4100':['Rental income','income'],'4200':['Water recoveries','income'],'4210':['Electricity recoveries','income'],'4300':['Other tenant recoveries','income'],'5100':['Operating expenses','expense']
+};
+const a4Cents=v=>Math.round(Number(v||0)*100);
+const a4Money=n=>wsMoney(n/100);
+const a4Date=d=>validDate(d)?d:null;
+const a4MonthDate=m=>validMonth(m)?m+'-01':null;
+const a4Clone=x=>JSON.parse(JSON.stringify(x));
+function a4Empty(){return {version:1,active:false,properties:[{id:'apr',name:'APR Residency'}],buildingMap:{},accounts:{},journal:[],sources:{},next:1,locks:{},controlLog:[]}}
+function a4Property(st,block){const k=String(block??'');return Object.prototype.hasOwnProperty.call(st.buildingMap,k)?st.buildingMap[k]:'apr'}
+function a4Account(st,code){if(typeof code!=='string')return ['Unknown account','unknown'];return (Object.prototype.hasOwnProperty.call(A4_BASE,code)?A4_BASE[code]:null)||(Object.prototype.hasOwnProperty.call(st.accounts,code)?st.accounts[code]:null)||(['cash:','exp:'].some(x=>code.startsWith(x))?[code.slice(code.indexOf(':')+1),code.startsWith('cash:')?'asset':'expense']:['Unknown account','unknown'])}
+function a4Cash(account){const name=String(account||'').trim();return name&&!/unspecified|unknown/i.test(name)?'cash:'+name:'1290'}
+function a4Line(account,debit=0,credit=0){return {account,debit,credit}}
+function a4Pair(dr,cr,n){return [a4Line(dr,n,0),a4Line(cr,0,n)]}
+function a4Balanced(lines){return Array.isArray(lines)&&lines.length>=2&&lines.every(l=>typeof l.account==='string'&&Number.isSafeInteger(l.debit)&&Number.isSafeInteger(l.credit)&&l.debit>=0&&l.credit>=0&&((l.debit>0)!==(l.credit>0)))&&lines.reduce((s,l)=>s+l.debit-l.credit,0)===0}
+function a4Projection(data,st){
+ const events={},issues=[],flats=new Map(data.flats.map(f=>[f.id,f])),tenants=data.tenants,byTenant=new Map(tenants.map(t=>[t.id,t])),byBill=new Map(data.billing.map(b=>[b.id,b]));
+ const note=(key,message)=>issues.push({key,message});
+ const property=(flatId,block)=>a4Property(st,flats.get(flatId)?.block??block);
+ const add=(key,date,prop,tenant,description,dr,cr,n,source,basis='')=>{
+  if(!Number.isSafeInteger(n)||n<0){note(key,'Invalid amount — record needs correction');return}
+  if(!n)return;
+  events[key]={key,date,property:prop,tenant:tenant??null,description,source,basis,lines:a4Pair(dr,cr,n)};
+ };
+ const amounts=(v,key)=>{const n=a4Cents(v);if(!Number.isSafeInteger(n)||n<0){note(key,'Invalid monetary amount');return 0}return n};
+ const moveTenant=m=>{
+  const direct=byTenant.get(m.tenantId);
+  if(direct&&direct.flatId===m.flatId)return direct;
+  const matches=tenants.filter(t=>t.flatId===m.flatId&&t.movedOut&&String(t.name||'').trim().toLowerCase()===String(m.tenantName||'').trim().toLowerCase()&&(!t.moveOutDate||!m.moveOutDate||t.moveOutDate===m.moveOutDate));
+  return matches.length===1?matches[0]:null;
+ };
+ const bookingState=bkState(data.settings?.find(x=>x.key===BOOK_KEY)?.value),bookByTenant=new Map(bookingState.rows.filter(b=>b.status==='activated').map(b=>[b.tenantId,b]));
+ const settleByTenant=new Map();
+ for(const m of data.moveouts){const t=moveTenant(m);if(t){if(settleByTenant.has(t.id))note('moveout:'+m.id,'Multiple settlements for the same tenancy; review');else settleByTenant.set(t.id,m)}}
+ const used=new Map();
+ const use=(t,n)=>{if(t!=null)used.set(t,(used.get(t)||0)+n)};
+ // Deposit amount on file establishes a liability, not proof of bank receipts.
+ for(const t of tenants){
+  const key='tenant:'+t.id,prop=property(t.flatId),n=amounts(t.deposit,key),date=a4Date(t.moveIn);
+  if(!flats.has(t.flatId))note(key,'Missing flat; assigned to default property');
+  const booking=bookByTenant.get(t.id);if(booking&&t.bookingId===booking.id){if(n!==a4Cents(bkActualCash(booking)))note(key,'Booking deposit receipts do not match tenant deposit');continue}
+  if(n){add(key+':deposit',date,prop,t.id,'Security deposit recorded: '+t.name,'1250','2100',n,key,'Deposit amount on file; cash receipt not verified');if(!date)note(key,'Deposit has no move-in date');}
+ }
+ for(const b of data.billing){
+  const key='bill:'+b.id,prop=property(b.flatId),t=billOwner(b,tenants),tid=t?.id??null,period=a4MonthDate(b.month),m=t?settleByTenant.get(t.id):null;
+  if(!t)note(key,'Invoice tenancy is unresolved');if(!period)note(key,'Invoice period invalid');
+  for(const [kind,due,inc] of [['rent',b.rentDue,'4100'],['water',b.waterAmount,'4200'],['elec',b.elecAmount,'4210']]){
+   const invoiced=amounts(due,key+':'+kind),cash=amounts(kind==='rent'?b.rentPaid:utilityCash(b,kind),key+':cash:'+kind),credit=amounts(b[kind+'DepositApplied'],key+':deposit:'+kind);
+   add(key+':invoice:'+kind,period,prop,tid,kind+' invoice · '+b.month,'1200',inc,invoiced,key,'Rental period recognition');
+   if(cash+credit>invoiced)note(key,'Recorded '+kind+' cash plus deposit credits exceed invoiced amount');
+   let left=cash;
+   const ps=data.payments.filter(p=>p.billId===b.id&&!p.reversedAt&&(p.kind||'rent')===kind).sort((a,c)=>String(a.createdAt||'').localeCompare(String(c.createdAt||''))||a.id-c.id);
+   for(const p of ps){
+    const actual=amounts(p.amount,'payment:'+p.id),n=Math.min(left,actual),date=a4Date(p.date),ac=a4Cash(p.account);
+    if(actual>n)note('payment:'+p.id,'Itemized payment exceeds invoice cash aggregate; capped to avoid double counting');
+    if(!date||ac==='1290')note('payment:'+p.id,'Payment date or account unknown; review clearing');
+    add('payment:'+p.id,date,prop,tid,kind+' payment · invoice #'+b.id,date?ac:'1290','1200',n,'payment:'+p.id);
+    left-=n;
+   }
+   if(left>0){
+    // An aggregate can represent several receipts: do not invent dates or bank balances.
+    add(key+':legacycash:'+kind,null,prop,tid,'Legacy '+kind+' collected · '+b.month,'1290','1200',left,key,'Aggregate cash; date/account not verified');
+    note(key,'Legacy '+kind+' payment aggregate requires date/account confirmation');
+   }
+   let remaining=credit;
+   if(kind==='rent'&&Array.isArray(b.noticeDepositCredits))for(const [i,c] of b.noticeDepositCredits.entries()){
+    if(c.reversedAt)continue;
+    const n=Math.min(remaining,amounts(c.amount,key+':notice:'+i)),date=a4Date(c.date);
+    if(!date)note(key,'Notice deposit credit missing date');
+    add(key+':notice:'+i,date,prop,tid,'Notice-period rent adjusted · '+b.month,'2100','1200',n,key);remaining-=n;use(tid,n);
+   }
+   // Earlier notice credits can also occur in move-out allocations. Consume only the residual.
+   if(remaining>0){
+    const date=a4Date(m?.moveOutDate);
+    add(key+':deposit:'+kind,date,prop,tid,kind+' adjusted from deposit · '+b.month,'2100','1200',remaining,key,date?'Settlement credit':'Credit date unverified');
+    if(!date)note(key,'Historical '+kind+' deposit credit date unverified');use(tid,remaining);
+   }
+  }
+ }
+ for(const p of data.payments)if(!byBill.has(p.billId)&&!p.reversedAt)note('payment:'+p.id,'Orphaned payment; not posted until linked to invoice');
+ for(const e of data.expenses){
+  const key='expense:'+e.id,prop=property(null,e.building),n=amounts(e.amount,key),period=a4MonthDate(e.month),date=a4Date(e.paidDate),ac=a4Cash(e.account),category='exp:'+String(e.category||'Unclassified expense');
+  // Recognize expense in expense period and money payment independently.
+  add(key+':expense',period,prop,null,'Expense · '+String(e.category||'Unclassified'),category,'2300',n,key,'Expense period recognition');
+  if(date&&ac!=='1290')add(key+':payment',date,prop,null,'Expense payment · '+String(e.category||''),'2300',ac,n,key);
+  else if(n)note(key,'Expense payment date/account not recorded; left in payable/clearing');
+ }
+ const seen=new Set();
+ for(const m of data.moveouts){
+  const key='moveout:'+m.id,t=moveTenant(m),tid=t?.id??'settlement:'+m.id,prop=property(m.flatId,m.block),date=a4Date(m.moveOutDate);
+  if(t&&seen.has(t.id)){note(key,'Duplicate tenancy settlement; excluded pending review');continue}if(t)seen.add(t.id);
+  const dep=amounts(t?t.deposit:m.deposit,key),recordedDep=amounts(m.deposit,key),refund=money(m.refund),due=amounts(Math.max(0,refund),key),ded=amounts(m.deductions,key),credits=used.get(tid)||0;
+  if(!t){note(key,'No uniquely linked historical tenant; using settlement deposit on file');add(key+':deposit',null,prop,tid,'Historical deposit recorded','1250','2100',dep,key,'Receipt date/account unknown')}
+  if(dep!==recordedDep)note(key,'Tenant and settlement deposit amounts differ');
+  if(a4Cents(refund)!==recordedDep-ded)note(key,'Settlement does not reconcile with deposit and deductions');
+  if(!date)note(key,'Missing move-out date');
+  const extra=amounts(m.painting,key)+amounts(m.other,key);
+  add(key+':extra',date,prop,tid,'Painting / other recoveries','1200','4300',extra,key);
+  const residual=Math.max(0,dep-credits-due),extraApplied=Math.min(extra,residual);
+  add(key+':extraoffset',date,prop,tid,'Deposit applied to other recoveries','2100','1200',extraApplied,key);
+  const unidentified=residual-extraApplied;
+  if(unidentified){add(key+':unclassified',date,prop,tid,'Unclassified settlement deductions','2100','2390',unidentified,key,'Review allocation rather than count income twice');note(key,'Settlement deductions not linked to invoices / other recoveries: '+a4Money(unidentified))}
+  if(credits+due>dep)note(key,'Credits and refund exceed recorded deposit');
+  add(key+':refunddue',date,prop,tid,'Refund due on move-out','2100','2200',due,key);
+  const r=f3Refund(m);
+  for(const [i,x] of r.list.entries())if(!x.reversedAt){
+   const d=a4Date(x.date),ac=a4Cash(x.account);
+   if(!d||ac==='1290')note(key,'Refund payment date/account unknown');
+   add(key+':refund:'+i,d,prop,tid,'Deposit refund payment','2200',d?ac:'1290',amounts(x.amount,key),key);
+  }
+  if(r.legacyPaid&&due){add(key+':legacyrefund',null,prop,tid,'Legacy refund marked paid','2200','1290',due,key,'Payment date/account unverified');note(key,'Historical refund marked paid; verify actual account/date')}
+  if(r.unverified)note(key,'Historical refund status unverified; payable not cleared');
+  if(r.overpaid)note(key,'Recorded refund exceeds refund due');
+ }
+ for(const b of bookingState.rows){
+  const key='booking:'+b.id,prop=property(b.flatId),n=amounts(b.token,key);
+  add(key+':token',a4Date(b.tokenDate),prop,null,'Booking token received · '+b.name,a4Cash(b.tokenAccount),'2150',n,key,'Actual receipt; not rent');
+  if(b.status==='activated'){add(key+':apply',a4Date(b.actualMoveIn),prop,b.tenantId,'Booking token applied to security deposit · '+b.name,'2150','2100',n,key,'Non-cash transfer');
+   for(const [i,p] of b.depositReceipts.entries())add(key+':dep:'+i,a4Date(p.date),prop,b.tenantId,'Security deposit received · '+b.name,a4Cash(p.account),'2100',amounts(p.amount,key),key,'Actual receipt');
+  }else if(b.status==='cancelled'){if(b.refund)add(key+':refund',a4Date(b.refund.date),prop,null,'Booking token refunded · '+b.name,'2150',a4Cash(b.refund.account),amounts(b.refund.amount,key),key);else if(n)note(key,'Cancelled booking token refund pending');}
+ }
+ for(const t of tenants)if(t.movedOut&&!settleByTenant.has(t.id)&&amounts(t.deposit,'tenant:'+t.id)>0)note('tenant:'+t.id,'Former tenant has no uniquely linked settlement; deposit liability remains for review');
+ return {events,issues};
+}
+function a4AssertOpen(st,date,property){
+ const lock=st.locks[property];if(lock&&(!date||date.slice(0,7)<=lock))throw Error('Accounting period closed through '+lock+'. Reopen it before correcting or adding this record.');
+}
+function a4Append(st,event,role='source',reversalOf=null){
+ if(!a4Balanced(event.lines)||!st.properties.some(p=>p.id===event.property)|| (event.date!==null&&!validDate(event.date)))throw Error('Invalid accounting voucher');
+ a4AssertOpen(st,event.date,event.property);
+ const v={...a4Clone(event),number:st.next++,role,reversalOf,postedAt:new Date().toISOString()};
+ st.journal.push(v);return v;
+}
+function a4Sync(st,projection){
+ for(const key of [...new Set([...Object.keys(st.sources),...Object.keys(projection.events)])].sort()){
+  const old=st.sources[key],evt=projection.events[key],signature=evt?JSON.stringify(evt):null;
+  if(old?.signature===signature||(!old&&!evt))continue;
+  if(old){
+   const prior=st.journal.find(v=>v.number===old.number);if(!prior)throw Error('Accounting source link missing; restore or review ledger');
+   a4Append(st,{key:'reverse:'+prior.number,date:prior.date,property:prior.property,tenant:prior.tenant,description:'Reversal of '+prior.description,source:prior.source,basis:'Source correction; original preserved',lines:prior.lines.map(l=>a4Line(l.account,l.credit,l.debit))},'reversal',prior.number);
+   delete st.sources[key];
+  }
+  if(evt){const v=a4Append(st,evt);st.sources[key]={signature,number:v.number}}
+ }
+ st.issues=projection.issues;return st;
+}
+async function a4Read(a){const data={};for(const store of A4_STORES)data[store]=await a.all(store);data.settings=await a.all('settings');return data}
+async function a4AfterSourceWrite(a){const row=await a.get('settings',A4_KEY);if(!row?.value?.active)return;const st=row.value;a4Validate(st);a4Sync(st,a4Projection(await a4Read(a),st));a4Validate(st);await a.put('settings',{key:A4_KEY,value:st})}
+function a4State(records){const v=records.settings.find(x=>x.key===A4_KEY)?.value;if(v!==undefined){a4Validate(v);return a4Clone(v)}return a4Empty()}
+function a4Validate(st){
+ if(!st||st.version!==1||!Array.isArray(st.properties)||!Array.isArray(st.journal)||!st.sources||!st.locks||!st.accounts||!st.buildingMap||!Array.isArray(st.controlLog)||!Number.isSafeInteger(st.next))throw Error('Invalid accounting state');
+ const ids=new Set(st.properties.map(p=>p.id)),nums=new Set();
+ if(ids.size!==st.properties.length||!ids.has('apr')||st.properties.some(p=>typeof p.id!=='string'||typeof p.name!=='string'||!p.name.trim())||Object.values(st.buildingMap).some(id=>!ids.has(id)))throw Error('Invalid property configuration');
+ for(const [id,m] of Object.entries(st.locks))if(!ids.has(id)||!validMonth(m))throw Error('Invalid financial period lock');
+ for(const v of st.journal){if(!a4Balanced(v.lines)||!ids.has(v.property)||!Number.isSafeInteger(v.number)||v.number<1||v.number>=st.next||nums.has(v.number)||(v.date!==null&&!validDate(v.date)))throw Error('Unbalanced or invalid accounting voucher');nums.add(v.number)}
+ const byNumber=new Map(st.journal.map(v=>[v.number,v])),reversed=new Set(st.journal.map(v=>v.reversalOf).filter(n=>n!=null));
+ for(const [k,x] of Object.entries(st.sources)){const v=byNumber.get(x.number);if(!v||v.role!=='source'||v.key!==k||typeof x.signature!=='string'||reversed.has(v.number))throw Error('Invalid accounting source voucher link');}
+}
+function a4Balances(st,property,from=null,to=null,includeUndated=false,tenant=null){
+ const map=new Map();
+ for(const v of st.journal){
+  if(property!=='all'&&v.property!==property||tenant!==null&&String(v.tenant)!==String(tenant))continue;
+  if(v.date===null&&!includeUndated||v.date!==null&&((from&&v.date<from)||(to&&v.date>to)))continue;
+  for(const l of v.lines){const row=map.get(l.account)||{code:l.account,name:a4Account(st,l.account)[0],type:a4Account(st,l.account)[1],debit:0,credit:0};row.debit+=l.debit;row.credit+=l.credit;map.set(l.account,row)}
+ }
+ return [...map.values()].sort((a,b)=>a.code.localeCompare(b.code));
+}
+function a4FY(m){const y=Number(m.slice(0,4))-(Number(m.slice(5))<4?1:0);return {start:y+'-04-01',end:(y+1)+'-03-31',label:y+'–'+(y+1)}}
+function a4Sum(rows,type){return rows.filter(x=>x.type===type).reduce((n,x)=>n+(type==='asset'||type==='expense'?x.debit-x.credit:x.credit-x.debit),0)}
+function a4Table(headers,rows){return '<div style="overflow:auto"><table class="rtable" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr>'+headers.map(t=>'<th style="text-align:left;padding:8px;border-bottom:1px solid var(--gray-200)">'+esc(t)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(t=>'<td style="padding:8px;border-bottom:1px solid var(--gray-100)">'+esc(String(t))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
+let a4Scope='all',a4Period=localDate().slice(0,7);
+async function openAccounting(){
+ const records=await readBackupSnapshot(),st=a4State(records);a4Validate(st);
+ if(!st.active)return a4Migration(records,st);
+ const projected=a4Projection(records,st),changed=Object.keys(projected.events).some(k=>st.sources[k]?.signature!==JSON.stringify(projected.events[k]))||Object.keys(st.sources).some(k=>!projected.events[k]);
+ if(!st.properties.some(p=>p.id===a4Scope))a4Scope='all';
+ const fy=a4FY(a4Period),end=monthEnd(a4Period),period=a4Balances(st,a4Scope,fy.start,end),balances=a4Balances(st,a4Scope,null,end,true),income=a4Sum(period,'income'),expense=a4Sum(period,'expense'),dep=balances.find(r=>r.code==='2100'),ar=balances.find(r=>r.code==='1200'),refund=balances.find(r=>r.code==='2200'),clearing=balances.find(r=>r.code==='1250'),bookingLiability=balances.find(r=>r.code==='2150');
+ openModal('Accounting workspace · 4.1',`
+ <div class="f3-panel"><div class="frow"><div class="fg"><label class="fl">Property</label><select class="fc" id="a4-property"><option value="all">All properties</option>${st.properties.map(p=>`<option value="${esc(p.id)}" ${a4Scope===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div><div class="fg"><label class="fl">As of month</label><input class="fc" id="a4-period" type="month" value="${a4Period}"></div></div>
+ <p class="ws-muted">FY ${fy.label} · Posted journal · INR · Income/expense through selected month. Undated historical entries are excluded from period earnings and included in all-time balances for review.</p>
+ ${changed?'<p class="ws-warning">Source records differ from posted ledger. Reports are stale. Use Sync source records after review.</p><button class="btn btn-outline btn-full" onclick="a4CatchUp()">Review and sync source records</button>':''}
+ <div class="f3-kpis f3-two"><div class="f3-kpi"><span>FY income</span><strong>${a4Money(income)}</strong></div><div class="f3-kpi"><span>FY expenses</span><strong>${a4Money(expense)}</strong></div><div class="f3-kpi"><span>FY surplus</span><strong>${a4Money(income-expense)}</strong></div><div class="f3-kpi"><span>Tenant receivables</span><strong>${a4Money((ar?.debit||0)-(ar?.credit||0))}</strong></div><div class="f3-kpi"><span>Deposit liability</span><strong>${a4Money((dep?.credit||0)-(dep?.debit||0))}</strong></div><div class="f3-kpi"><span>Refunds payable</span><strong>${a4Money((refund?.credit||0)-(refund?.debit||0))}</strong></div></div>
+ <div class="ws-review"><dl><dt>Booking token advances held</dt><dd>${a4Money((bookingLiability?.credit||0)-(bookingLiability?.debit||0))}</dd></dl></div><p class="ws-warning">Deposit receipt clearing: ${a4Money((clearing?.debit||0)-(clearing?.credit||0))}. Recorded payment-mode balances are not verified bank balances.</p></div>
+ <div class="sh"><span class="st">Accounting records</span></div>
+ <div class="f3-control-list">${[['Journal & vouchers','journal'],['Chart of accounts','accounts'],['General ledger / balances','ledger'],['Trial balance','trial'],['Profit & loss','pl'],['Balance sheet','bs'],['Cash movement report','cash'],['Receivables & ageing','aging'],['Tenant / deposit ledger','tenant']].map(([n,k])=>`<button class="ws-row" onclick="a4Report('${k}')"><span><strong>${n}</strong></span><b>›</b></button>`).join('')}</div>
+ <div class="sh"><span class="st">Controls</span></div>
+ <button class="btn btn-primary btn-full" onclick="a4VoucherForm()">+ Record journal / receipt / transfer</button>
+ <button class="btn btn-outline btn-full" onclick="a4Review()">Review migration & clearing (${projected.issues.length})</button>
+ <button class="btn btn-outline btn-full" onclick="a4Properties()">Properties & building allocation</button>
+ <button class="btn btn-outline btn-full" onclick="a4PeriodLock()">Close / reopen financial periods</button>
+ <button class="btn btn-ghost btn-full" onclick="exportFullBackup()">Download full JSON backup</button>
+ <button class="btn btn-ghost btn-full" onclick="closeModal()">Back to finance</button>`);
+ document.getElementById('a4-property').onchange=e=>{a4Scope=e.target.value;openAccounting()};
+ document.getElementById('a4-period').onchange=e=>{if(validMonth(e.target.value)){a4Period=e.target.value;openAccounting()}};
+}
+async function a4Migration(records,st){
+ const p=a4Projection(records,st),events=Object.values(p.events),trial=events.reduce((n,e)=>n+e.lines.reduce((s,l)=>s+l.debit,0),0);
+ openModal('Set up accounting · historical migration',`
+ <p class="ws-warning">Review first. The migration retains every tenant, invoice, payment, expense and move-out record and creates balanced accounting vouchers. It does not alter operational records or invent bank receipts.</p>
+ <div class="ws-review"><dl><dt>Tenants</dt><dd>${records.tenants.length}</dd><dt>Invoices</dt><dd>${records.billing.length}</dd><dt>Expenses</dt><dd>${records.expenses.length}</dd><dt>Move-outs</dt><dd>${records.moveouts.length}</dd><dt>Proposed vouchers</dt><dd>${events.length}</dd><dt>Total debit / credit each</dt><dd>${a4Money(trial)}</dd><dt>Historical review flags</dt><dd>${p.issues.length}</dd></dl></div>
+ <p class="ws-muted">All existing buildings start in APR Residency. Old deposit amounts on file create a liability and receipt clearing, not a cash receipt. Undated legacy payments and unclassified deductions stay in clearing. Review them before using reports for official accounts.</p>
+ ${a4Table(['Source','Review flag'],p.issues.slice(0,20).map(x=>[x.key,x.message]))}
+ ${p.issues.length>20?`<p class="ws-muted">Showing first 20; all flags remain available after migration.</p>`:''}
+ <a id="a4-safety" class="btn btn-outline btn-full" download="${backupFilename('Before_accounting_migration')}" href="${backupObjectURL(makeBackup(records))}">Download pre-migration backup</a>
+ <label class="f3-check"><input type="checkbox" id="a4-confirm"> I saved the backup and understand historical clearing requires review.</label>
+ <button class="btn btn-primary btn-full" id="a4-activate">Activate accounting</button>
+ <button class="btn btn-ghost btn-full" onclick="closeModal()">Not now</button>`);
+ document.getElementById('a4-activate').onclick=()=>guarded(async()=>{
+  if(!document.getElementById('a4-confirm').checked)throw Error('Save the safety backup and confirm first.');
+  await atomic([...A4_STORES,'settings','auditLog'],async a=>{
+   const current=await a4Read(a),old=await a.get('settings',A4_KEY);
+   if(old?.value?.active)throw Error('Accounting already activated');
+   if(A4_STORES.some(k=>JSON.stringify(current[k])!==JSON.stringify(records[k]))||JSON.stringify(current.settings.find(x=>x.key===BOOK_KEY))!==JSON.stringify(records.settings.find(x=>x.key===BOOK_KEY)))throw Error('Records changed since preview; reopen migration.');
+   const next=a4Empty();next.active=true;next.activatedAt=new Date().toISOString();a4Sync(next,a4Projection(current,next));a4Validate(next);
+   await a.put('settings',{key:A4_KEY,value:next});await a.add('auditLog',{ts:next.activatedAt,action:'accounting activation',entity:'accounting',details:{vouchers:next.journal.length,issues:next.issues.length}});
+  });toast('Accounting activated');openAccounting();
+ });
+}
+async function a4CatchUp(){
+ const r=await readBackupSnapshot(),st=a4State(r),p=a4Projection(r,st);
+ const count=Object.keys(p.events).filter(k=>st.sources[k]?.signature!==JSON.stringify(p.events[k])).length+Object.keys(st.sources).filter(k=>!p.events[k]).length;
+ showConfirm('Sync source records',count+' source changes will generate new vouchers or explicit reversals. Locked periods cannot be changed.',()=>guarded(async()=>{await atomic([...A4_STORES,'settings','auditLog'],async a=>{const row=await a.get('settings',A4_KEY);if(JSON.stringify(row.value)!==JSON.stringify(st))throw Error('Ledger changed; reopen');const data=await a4Read(a);if(A4_STORES.some(k=>JSON.stringify(data[k])!==JSON.stringify(r[k]))||JSON.stringify(data.settings.find(x=>x.key===BOOK_KEY))!==JSON.stringify(r.settings.find(x=>x.key===BOOK_KEY)))throw Error('Sources changed; reopen');a4Sync(st,a4Projection(data,st));await a.put('settings',{key:A4_KEY,value:st})});openAccounting()}),'Sync','↻');
+}
+let a4ReportExport=null;
+async function a4Report(kind){
+ const records=await readBackupSnapshot(),st=a4State(records),fy=a4FY(a4Period),end=monthEnd(a4Period);
+ const asOf=a4Balances(st,a4Scope,null,end,true),period=a4Balances(st,a4Scope,fy.start,end),all=a4Balances(st,a4Scope,null,null,true),inScope=v=>a4Scope==='all'||v.property===a4Scope;
+ let title='',headers=[],rows=[],info='',extra='';
+ const propertyName=id=>st.properties.find(p=>p.id===id)?.name||id;
+ const name=tid=>records.tenants.find(t=>String(t.id)===String(tid))?.name||String(tid??'—');
+ const balance=r=>r.debit-r.credit;
+ const amt=a4Money;
+ if(kind==='journal'){
+  title='Journal & vouchers';headers=['Voucher','Date','Property','Tenant','Account / details','Debit','Credit'];
+  const list=st.journal.filter(inScope).filter(v=>v.date===null||v.date<=end).sort((a,b)=>b.number-a.number);
+  rows=list.flatMap(v=>v.lines.map((l,i)=>[i?'':'JV-'+String(v.number).padStart(6,'0'),i?'':v.date||'Undated',i?'':propertyName(v.property),i?'':name(v.tenant),a4Account(st,l.account)[0]+(i?'':' · '+v.description+(v.reversalOf?' · reverses JV-'+v.reversalOf:'')),amt(l.debit),amt(l.credit)]));
+  const manuals=list.filter(v=>v.role==='manual'&&!st.journal.some(x=>x.reversalOf===v.number));
+  extra=manuals.length?`<div class="sh"><span class="st">Reverse a manual voucher</span></div><div class="fg"><select class="fc" id="a4-rev-select">${manuals.map(v=>`<option value="${v.number}">JV-${v.number} · ${esc(v.description)}</option>`).join('')}</select></div><button class="btn btn-outline btn-full" onclick="a4ReverseForm(Number(document.getElementById('a4-rev-select').value))">Reverse selected voucher</button>`:'';
+  info='Every correction preserves the original voucher. Reverse a manual voucher here; correct an operational transaction in its original module.';
+ }else if(kind==='accounts'){
+  title='Chart of accounts';headers=['Account code','Account name','Class'];const keys=[...new Set([...Object.keys(A4_BASE),...Object.keys(st.accounts),...all.map(r=>r.code)])];rows=keys.sort().map(k=>[k,...a4Account(st,k)]);info='Built-in control accounts, recorded payment modes, and expense categories.';extra='<button class="btn btn-outline btn-full" onclick="a4NewAccount()">Add custom account</button>';
+ }else if(kind==='ledger'){
+  title='General ledger';headers=['Account','Total debit','Total credit','Closing debit','Closing credit'];rows=asOf.map(r=>[r.name,amt(r.debit),amt(r.credit),amt(Math.max(0,balance(r))),amt(Math.max(0,-balance(r)))]);info='Cumulative entries through '+end+' including undated clearing entries. Select an account for transaction detail.';extra=`<div class="fg"><select class="fc" id="a4-ledger-select">${asOf.map(r=>`<option value="${esc(r.code)}">${esc(r.name)}</option>`).join('')}</select></div><button class="btn btn-outline btn-full" onclick="a4AccountDetail(document.getElementById('a4-ledger-select').value)">Open account ledger</button>`;
+ }else if(kind==='trial'){
+  title='Trial balance';headers=['Account','Debit balance','Credit balance'];rows=asOf.map(r=>[r.name,amt(Math.max(0,balance(r))),amt(Math.max(0,-balance(r)))]);
+  const debit=asOf.reduce((n,r)=>n+Math.max(0,balance(r)),0),credit=asOf.reduce((n,r)=>n+Math.max(0,-balance(r)),0);
+  rows.push(['TOTAL',amt(debit),amt(credit)],['Difference',amt(debit-credit),'']);info='As of '+end+' including undated entries. A balanced trial balance is not proof of complete or correct records.';
+ }else if(kind==='pl'){
+  title='Profit & loss';headers=['Account','INR'];rows=period.filter(r=>r.type==='income'||r.type==='expense').map(r=>[r.name,amt(r.type==='income'?-balance(r):balance(r))]);const income=a4Sum(period,'income'),expense=a4Sum(period,'expense');rows.push(['Total income',amt(income)],['Total expenses',amt(expense)],['Surplus / (deficit)',amt(income-expense)]);info='Accrual basis · '+fy.start+' to '+end+'. Excludes undated entries and unresolved clearing.';
+ }else if(kind==='bs'){
+  title='Balance sheet';headers=['Account','Class','INR'];rows=asOf.filter(r=>['asset','liability','equity'].includes(r.type)).map(r=>[r.name,r.type,amt(r.type==='asset'?balance(r):-balance(r))]);const assets=a4Sum(asOf,'asset'),liab=a4Sum(asOf,'liability'),eq=a4Sum(asOf,'equity'),earn=a4Sum(asOf,'income')-a4Sum(asOf,'expense');rows.push(['Cumulative earnings','equity',amt(earn)],['TOTAL ASSETS','',amt(assets)],['TOTAL LIABILITIES + EQUITY','',amt(liab+eq+earn)],['Difference','',amt(assets-liab-eq-earn)]);info='As of '+end+' · includes undated clearing. Provisional until historical balances and receipt accounts are confirmed.';
+ }else if(kind==='cash'){
+  title='Cash movement report';headers=['Recorded account','Opening*','Inflow','Outflow','Closing*'];
+  const opening=a4Balances(st,a4Scope,null,localDate(new Date(Date.parse(fy.start+'T12:00:00')-86400000)),true),keys=[...new Set([...asOf,...period].filter(r=>r.code.startsWith('cash:')).map(r=>r.code))];
+  rows=keys.map(k=>{const o=opening.find(r=>r.code===k),p=period.find(r=>r.code===k),c=asOf.find(r=>r.code===k);return [a4Account(st,k)[0],amt(o?balance(o):0),amt(p?.debit||0),amt(p?.credit||0),amt(c?balance(c):0)]});
+  info='Recorded payment modes, FY '+fy.label+' to '+end+'. Includes transfers and opening adjustments; not a statutory cash-flow statement or verified bank balance. *Opening and closing include recorded opening vouchers.';
+ }else if(kind==='aging'){
+  title='Tenant receivables ageing';headers=['Tenant','Invoice','Rent balance','Utilities balance','Days overdue','Ageing bucket'];const today=localDate();
+  rows=records.billing.filter(b=>a4Scope==='all'||a4Property(st,records.flats.find(f=>f.id===b.flatId)?.block)===a4Scope).filter(b=>rentBalance(b)+utilityBalance(b,'water')+utilityBalance(b,'elec')>0).map(b=>{const days=Math.max(0,Math.floor((Date.parse(today)-Date.parse(dueDateFor(b,1)))/86400000))||0;return [invoiceTenantName(b,records.tenants),b.month,wsMoney(rentBalance(b)),wsMoney(utilityBalance(b,'water')+utilityBalance(b,'elec')),String(days),days===0?'Current':days<=30?'1–30':days<=60?'31–60':days<=90?'61–90':'90+']});
+  info='Current operational invoice balances (not historical as-of), excluding separate settlement recovery charges. Past due days use invoice due date, with day 1 fallback.';
+ }else if(kind==='tenant'){
+  title='Tenant & deposit ledger';headers=['Tenant','Property','Receivable','Deposit liability','Refund payable','Receipt clearing'];
+  const tids=[...new Set(st.journal.filter(inScope).map(v=>v.tenant).filter(x=>x!==null))];
+  rows=tids.map(tid=>{const r=a4Balances(st,a4Scope,null,end,true,tid),get=k=>r.find(x=>x.code===k),net=k=>get(k)?balance(get(k)):0;const v=st.journal.find(v=>String(v.tenant)===String(tid)&&inScope(v));return [name(tid),propertyName(v.property),amt(net('1200')),amt(-net('2100')),amt(-net('2200')),amt(net('1250'))]});
+  info='By tenancy, including former tenants; as of '+end+' including undated historical balances. Use deposit receipt voucher to confirm an actual payment against the receipt clearing account.';
+ }
+ a4ShowReport(title,headers,rows,info,extra);
+}
+function a4ShowReport(title,headers,rows,info='',extra=''){
+ a4ReportExport={title,headers,rows,info};
+ openModal(title,`<p class="ws-muted">${esc(info)}</p><div class="ws-review"><p class="ws-muted">${rows.length} rows · Export contains all rows.</p>${a4Table(headers,rows.slice(0,400))}${rows.length>400?'<p>Only the first 400 rows are displayed. Export includes every row.</p>':''}</div>${extra}
+ <div class="frow"><button class="btn btn-outline btn-full" onclick="a4ExportCSV()">Export CSV</button><button class="btn btn-outline btn-full" onclick="a4Print()">Print / PDF</button></div><button class="btn btn-ghost btn-full" onclick="openAccounting()">Back to accounting</button>`);
+}
+async function a4AccountDetail(code){
+ const records=await readBackupSnapshot(),st=a4State(records),end=monthEnd(a4Period),vouchers=st.journal.filter(v=>(a4Scope==='all'||v.property===a4Scope)&&(!v.date||v.date<=end)).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||a.number-b.number);let run=0;
+ const rows=[];for(const v of vouchers)for(const l of v.lines.filter(x=>x.account===code)){run+=l.debit-l.credit;rows.push([v.date||'Undated','JV-'+v.number,v.description,a4Money(l.debit),a4Money(l.credit),a4Money(run)])}
+ a4ShowReport(a4Account(st,code)[0]+' ledger',['Date','Voucher','Description','Debit','Credit','Running debit (+) / credit (-)'],rows,'As of '+end+'; undated entries listed first.');
+}
+function a4CSVCell(x){let s=String(x??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
+function a4ExportCSV(){
+ const d=a4ReportExport;if(!d)return;const csv='\uFEFF'+[d.headers,...d.rows].map(row=>row.map(a4CSVCell).join(',')).join('\r\n'),url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='APR_'+d.title.replace(/[^a-z0-9]+/gi,'_')+'_'+a4Period+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function a4Print(){
+ const d=a4ReportExport;if(!d)return;
+ const w=window.open('','_blank');if(!w)return toast('Allow popups for printing');
+ w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(d.title)+'</title><style>body{font:13px system-ui;margin:24px;color:#122238}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}thead{display:table-header-group}tr{break-inside:avoid}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Print / Save PDF</button><h1>APR · '+esc(d.title)+'</h1><p>'+esc(d.info)+'</p>'+a4Table(d.headers,d.rows)+'</body></html>');w.document.close();
+}
+async function a4Review(){
+ const r=await readBackupSnapshot(),st=a4State(r),p=a4Projection(r,st),rows=p.issues.map(x=>[x.key,x.message]);
+ const balances=a4Balances(st,'all',null,null,true).filter(x=>['1250','1290','2300','2390'].includes(x.code));
+ const clearing=balances.map(x=>[x.name,a4Money(x.debit-x.credit),'Debit (+) / credit (-)']);
+ a4ShowReport('Historical review & clearing',['Source','Review flag'],rows,'Source flags explain incomplete legacy records. They are not evidence of missing cash; do not post speculative payments. Correct source records or record verified clearing adjustments.',`<div class="sh"><span class="st">Clearing balances</span></div>${a4Table(['Account','Balance','Sign'],clearing)}<button class="btn btn-primary btn-full" onclick="a4VoucherForm('deposit')">Confirm verified deposit receipt</button>`);
+}
+async function a4MutateSettings(fn){
+ return atomic(['settings','auditLog'],async a=>{const row=await a.get('settings',A4_KEY);if(!row?.value?.active)throw Error('Activate accounting first.');const st=row.value,result=await fn(st,a);a4Validate(st);await a.put('settings',{key:A4_KEY,value:st});return result});
+}
+async function a4NewAccount(){
+ const records=await readBackupSnapshot(),st=a4State(records);
+ openModal('New ledger account',`<div class="fg"><label class="fl">Account name</label><input id="a4-new-name" class="fc" maxlength="80"></div><div class="fg"><label class="fl">Account class</label><select class="fc" id="a4-new-type"><option value="asset">Asset</option><option value="liability">Liability</option><option value="equity">Equity</option><option value="income">Income</option><option value="expense">Expense</option></select></div><button class="btn btn-primary btn-full" id="a4-new-save">Create account</button>`);
+ document.getElementById('a4-new-save').onclick=()=>guarded(async()=>{const name=document.getElementById('a4-new-name').value.trim(),type=document.getElementById('a4-new-type').value;if(!name)throw Error('Account name required');await a4MutateSettings(async st=>{if([...Object.values(A4_BASE),...Object.values(st.accounts)].some(a=>a[0].toLowerCase()===name.toLowerCase()))throw Error('Account already exists');st.accounts['custom:'+name]=[name,type];st.controlLog.push({at:new Date().toISOString(),action:'new account',name,type})});a4Report('accounts')});
+}
+async function a4VoucherForm(mode='journal',tenantId=null){
+ const r=await readBackupSnapshot(),st=a4State(r);if(!st.active)return openAccounting();const selectedTenant=r.tenants.find(t=>t.id===tenantId);if(selectedTenant)a4Scope=a4Property(st,r.flats.find(f=>f.id===selectedTenant.flatId)?.block);const cashNames=String(await getSetting('accounts','Cash,UPI / GPay')).split(',').map(x=>x.trim()).filter(Boolean),cashKeys=[...new Set([...cashNames.map(x=>'cash:'+x),...a4Balances(st,'all',null,null,true).map(x=>x.code).filter(k=>k.startsWith('cash:'))])];
+ const allKeys=[...new Set([...Object.keys(A4_BASE),...Object.keys(st.accounts),...cashKeys,...a4Balances(st,'all',null,null,true).map(x=>x.code)])].sort(),opts=keys=>keys.map(k=>`<option value="${esc(k)}">${esc(a4Account(st,k)[0])}</option>`).join('');
+ openModal('Record accounting voucher',`<p class="ws-warning">Only post verified transactions not already recorded through billing, expenses or move-out. This does not send or receive money.</p>
+ <div class="fg"><label class="fl">Voucher type</label><select class="fc" id="a4-v-type"><option value="journal">Journal / opening balance / clearing correction</option><option value="deposit" ${mode==='deposit'?'selected':''}>Confirm security deposit receipt</option><option value="transfer">Contra · transfer between accounts</option></select></div>
+ <div class="frow"><div class="fg"><label class="fl">Property</label><select class="fc" id="a4-v-prop">${st.properties.map(p=>`<option value="${esc(p.id)}" ${a4Scope===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div><div class="fg"><label class="fl">Posting date</label><input class="fc" id="a4-v-date" type="date" value="${localDate()}" max="${localDate()}"></div></div>
+ <div class="fg"><label class="fl">Tenant / settlement (required for deposit receipt)</label><select class="fc" id="a4-v-tenant"><option value="">None</option>${r.tenants.map(t=>`<option value="${t.id}" ${tenantId===t.id?'selected':''}>${esc(t.name)} · #${t.id}${t.movedOut?' (former)':''}</option>`).join('')}${[...new Set(st.journal.map(v=>v.tenant).filter(v=>typeof v==='string'&&v.startsWith('settlement:')))].map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select></div>
+ <div class="fg"><label class="fl">Debit account</label><select class="fc" id="a4-v-dr">${opts(allKeys)}</select></div><div class="fg"><label class="fl">Credit account</label><select class="fc" id="a4-v-cr">${opts(allKeys)}</select></div>
+ <div class="fg"><label class="fl">Amount (₹)</label><input class="fc" id="a4-v-amt" type="number" min=".01" step=".01" inputmode="decimal"></div><div class="fg"><label class="fl">Reason / transaction reference</label><textarea class="fc" id="a4-v-reason" maxlength="300"></textarea></div>
+ <label class="f3-check"><input type="checkbox" id="a4-v-confirm"> Verified against actual documents and not previously posted.</label>
+ <button class="btn btn-primary btn-full" id="a4-v-save">Post balanced voucher</button><button class="btn btn-ghost btn-full" onclick="openAccounting()">Cancel</button>`);
+ const type=document.getElementById('a4-v-type'),dr=document.getElementById('a4-v-dr'),cr=document.getElementById('a4-v-cr'),tenant=document.getElementById('a4-v-tenant');
+ const update=()=>{const d=type.value;dr.innerHTML=opts(d==='journal'?allKeys:cashKeys);cr.innerHTML=opts(d==='deposit'?['1250']:d==='transfer'?cashKeys:allKeys);cr.disabled=d==='deposit';tenant.disabled=d==='transfer';if(d==='transfer')tenant.value='';if(d==='journal'&&allKeys.length>1)cr.selectedIndex=1;if(d==='transfer'&&cashKeys.length>1)cr.selectedIndex=1};type.onchange=update;update();
+ document.getElementById('a4-v-save').onclick=()=>guarded(async()=>{
+  const val=id=>document.getElementById(id).value,raw=val('a4-v-tenant'),tid=raw?(raw.startsWith('settlement:')?raw:Number(raw)):null,input={type:type.value,property:val('a4-v-prop'),date:val('a4-v-date'),debit:dr.value,credit:cr.value,amount:Number(val('a4-v-amt')),reason:val('a4-v-reason').trim(),tenant:tid,confirmed:document.getElementById('a4-v-confirm').checked};
+  await a4PostManual(input);toast('Voucher posted');openAccounting();
+ });
+}
+function a4ManualEvent(st,input){
+ const {type,property,date,debit,credit,tenant,reason}=input,n=a4Cents(input.amount);
+ if(!input.confirmed||!reason||!validDate(date)||date>localDate()||!Number.isSafeInteger(n)||n<=0||Math.abs(input.amount-n/100)>0.000001||debit===credit)throw Error('Enter valid amount, different accounts, date, reason and confirmation.');
+ if(!st.properties.some(p=>p.id===property)||[debit,credit].some(k=>a4Account(st,k)[1]==='unknown'))throw Error('Unknown account or property');
+ if(type==='deposit'){
+  if(tenant===null||credit!=='1250'||!debit.startsWith('cash:'))throw Error('Select tenant and receipt account');
+  const rows=a4Balances(st,property,null,null,true,tenant),r=rows.find(x=>x.code==='1250'),remaining=(r?.debit||0)-(r?.credit||0);
+  if(n>remaining)throw Error('Receipt exceeds unconfirmed deposit balance for selected tenant/property.');
+ }else if(type==='transfer'){
+  if(!debit.startsWith('cash:')||!credit.startsWith('cash:')||tenant!==null)throw Error('Select two different cash/payment accounts');
+ }else if(type==='journal'){
+  // Operational control accounts must be corrected through their originating modules,
+  // except deposit receipt clearing through its dedicated voucher.
+  if([debit,credit].some(k=>['1200','1250','2100','2150','2200'].includes(k)))throw Error('Use Billing, Move-out, or Confirm deposit receipt for these control accounts.');
+ }else throw Error('Unknown voucher type');
+ return {key:'manual:'+st.next,date,property,tenant,description:reason,source:'Manual '+type,basis:'Verified by user',lines:a4Pair(debit,credit,n)};
+}
+async function a4PostManual(input){
+ return a4MutateSettings(async(st,a)=>{const v=a4Append(st,a4ManualEvent(st,input),'manual');await a.add('auditLog',{ts:v.postedAt,action:'manual accounting voucher',entity:'accounting',entityId:v.number,details:{voucher:v}});return v});
+}
+async function a4ReverseForm(number){
+ const st=a4State(await readBackupSnapshot()),v=st.journal.find(v=>v.number===number);if(!v||v.role!=='manual')return toast('Manual voucher not found');
+ openModal('Reverse manual voucher',`<p class="ws-warning">Reverse JV-${number}: ${esc(v.description)}. Original entry is preserved. Locked periods must be reopened before reversal.</p><div class="fg"><label class="fl">Correction reason</label><textarea class="fc" id="a4-reverse-reason"></textarea></div><button class="btn btn-red btn-full" id="a4-reverse-save">Post reversal</button>`);
+ document.getElementById('a4-reverse-save').onclick=()=>guarded(async()=>{const reason=document.getElementById('a4-reverse-reason').value.trim();if(!reason)throw Error('Reason required');await a4MutateSettings(async(st,a)=>{const p=st.journal.find(x=>x.number===number&&x.role==='manual');if(!p||st.journal.some(x=>x.reversalOf===number))throw Error('Voucher already reversed');const v=a4Append(st,{key:'manual-reverse:'+number,date:p.date,property:p.property,tenant:p.tenant,description:'Reverse JV-'+number+': '+reason,source:'Manual correction',basis:'Original voucher preserved',lines:p.lines.map(l=>a4Line(l.account,l.credit,l.debit))},'reversal',number);await a.add('auditLog',{ts:v.postedAt,action:'reverse accounting voucher',entity:'accounting',entityId:number,details:{reason,reversal:v.number}})});a4Report('journal')});
+}
+async function a4Properties(){
+ const records=await readBackupSnapshot(),st=a4State(records),blocks=[...new Set([...records.flats.map(f=>String(f.block)),...records.expenses.map(e=>String(e.building||''))].filter(Boolean))].sort();
+ openModal('Properties & building allocation',`<p class="ws-muted">Existing building codes belong to APR Residency unless assigned to another property. Give every new building a unique code. Property scopes are accounting dimensions, not separate legal entities or databases.</p>
+ ${st.properties.map(p=>`<div class="f3-ledger-row"><strong>${esc(p.name)}</strong><small>${esc(p.id)}</small></div>`).join('')}
+ <div class="fg"><label class="fl">New property name</label><input class="fc" id="a4-new-property" placeholder="Property name" maxlength="80"></div><button class="btn btn-primary btn-full" id="a4-prop-add">Add property</button>
+ <div class="sh"><span class="st">Assign building codes</span></div>${blocks.map((b,i)=>`<div class="fg"><label class="fl">${esc(b)}</label><select class="fc" id="a4-block-${i}">${st.properties.map(p=>`<option value="${esc(p.id)}" ${a4Property(st,b)===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div>`).join('')}
+ <p class="ws-warning">Changing a property mapping reclassifies source vouchers by explicit reversals and reposting. Manual vouchers are not moved automatically; reclassify those deliberately. Closed periods cannot be changed.</p><button class="btn btn-outline btn-full" id="a4-mapping-save">Save allocations</button><button class="btn btn-ghost btn-full" onclick="openAccounting()">Back</button>`);
+ document.getElementById('a4-prop-add').onclick=()=>guarded(async()=>{const name=document.getElementById('a4-new-property').value.trim();if(!name)throw Error('Enter property name');await a4MutateSettings(async st=>{if(st.properties.some(p=>p.name.toLowerCase()===name.toLowerCase()))throw Error('Property name already exists');st.properties.push({id:'p'+Date.now(),name});st.controlLog.push({at:new Date().toISOString(),action:'add property',name})});a4Properties()});
+ document.getElementById('a4-mapping-save').onclick=()=>guarded(async()=>{const map=Object.fromEntries(blocks.map((b,i)=>[b,document.getElementById('a4-block-'+i).value]));await atomic([...A4_STORES,'settings','auditLog'],async a=>{const row=await a.get('settings',A4_KEY),next=row.value;if(JSON.stringify(next)!==JSON.stringify(st))throw Error('Ledger changed; reopen');for(const id of Object.values(map))if(!next.properties.some(p=>p.id===id))throw Error('Property missing');next.buildingMap=map;a4Sync(next,a4Projection(await a4Read(a),next));next.controlLog.push({at:new Date().toISOString(),action:'building assignment',map});await a.put('settings',{key:A4_KEY,value:next})});toast('Property allocation saved');openAccounting()});
+}
+async function a4PeriodLock(){
+ const st=a4State(await readBackupSnapshot());openModal('Financial period control',`<p class="ws-warning">Close a property through a month only after verifying balances and completing review. Source changes and manual vouchers affecting that period will be blocked. This is a local application control, not tamper-proof access control.</p>
+ ${st.properties.map(p=>`<div class="f3-ledger-row"><strong>${esc(p.name)}</strong><small>${st.locks[p.id]?'Closed through '+esc(st.locks[p.id]):'Open'}</small></div>`).join('')}
+ <div class="fg"><label class="fl">Property</label><select class="fc" id="a4-lock-prop">${st.properties.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div><div class="fg"><label class="fl">Close through month</label><input class="fc" id="a4-lock-month" type="month" value="${a4Period}" max="${localDate().slice(0,7)}"></div><div class="fg"><label class="fl">Reason / review note</label><textarea class="fc" id="a4-lock-reason"></textarea></div><label class="f3-check"><input type="checkbox" id="a4-lock-confirm"> I reviewed balances and understand historical uncertainties.</label><button class="btn btn-primary btn-full" id="a4-lock-save">Close through month</button><button class="btn btn-outline btn-full" id="a4-lock-open">Reopen all periods for selected property</button><button class="btn btn-ghost btn-full" onclick="openAccounting()">Back</button>`);
+ const act=reopen=>guarded(async()=>{const property=document.getElementById('a4-lock-prop').value,m=document.getElementById('a4-lock-month').value,reason=document.getElementById('a4-lock-reason').value.trim();if(!reason||!document.getElementById('a4-lock-confirm').checked)throw Error('Review confirmation and reason required');if(!reopen&&(!validMonth(m)||m>localDate().slice(0,7)))throw Error('Choose a valid month');await a4MutateSettings(async(st,a)=>{if(!st.properties.some(p=>p.id===property))throw Error('Property missing');if(!reopen&&st.locks[property]&&m<st.locks[property])throw Error('Reopen before reducing closed period');const previous=st.locks[property]||'';if(reopen)delete st.locks[property];else st.locks[property]=m;const log={at:new Date().toISOString(),action:reopen?'reopen periods':'close periods',property,previous,through:st.locks[property]||'',reason};st.controlLog.push(log);await a.add('auditLog',{ts:log.at,action:log.action,entity:'accounting',details:log})});a4PeriodLock()});
+ document.getElementById('a4-lock-save').onclick=()=>act(false);document.getElementById('a4-lock-open').onclick=()=>act(true);
+}
+
+// Future tenancy reservations. Stored in the existing settings store so full JSON backups
+// remain backward-compatible. All financial / occupancy changes share the accounting transaction.
+const BOOK_KEY='apr:bookings:v1';
+function bkNextDay(date){if(!validDate(date))return '';const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+1);return localDate(d)}
+function bkState(value){if(value==null)return {version:1,next:1,rows:[]};bkValidate(value);return value}
+function bkAmount(v){const n=Number(v);if(!Number.isFinite(n)||n<0||!Number.isSafeInteger(Math.round(n*100))||Math.abs(n-money(n))>0.000001)throw Error('Enter a valid non-negative amount with up to two decimal places.');return money(n)}
+function bkValidate(s){
+ if(!s||s.version!==1||!Number.isSafeInteger(s.next)||s.next<1||!Array.isArray(s.rows))throw Error('Invalid booking records');
+ const ids=new Set(),pending=new Set(),activated=new Set();
+ for(const b of s.rows){
+  if(!Number.isSafeInteger(b.id)||b.id<1||b.id>=s.next||ids.has(b.id)||!Number.isSafeInteger(b.flatId)||b.flatId<1||typeof b.name!=='string'||!b.name.trim()||!validDate(b.moveIn)||!validDate(b.bookedDate)||!['pending','activated','cancelled'].includes(b.status))throw Error('Invalid or duplicate booking record');
+  ids.add(b.id);
+  if(b.prevTenantId!=null&&(!Number.isSafeInteger(b.prevTenantId)||b.prevTenantId<1))throw Error('Invalid previous tenancy link');
+  if(!['6 months','11 months','12 months','24 months'].includes(b.agreementDur)||!['30 days','60 days','90 days'].includes(b.noticePeriod)||typeof b.autoActivate!=='boolean'||!Number.isSafeInteger(b.persons)||b.persons<0)throw Error('Invalid booking agreement details');
+  const deposit=bkAmount(b.deposit),rent=bkAmount(b.rent),token=bkAmount(b.token);
+  if(rent<=0||token>deposit)throw Error('Token exceeds agreed security deposit or rent is invalid');
+  if(token>0&&(!validDate(b.tokenDate)||!String(b.tokenAccount||'').trim()||b.tokenDate<b.bookedDate||b.tokenDate>b.moveIn))throw Error('Token must have a valid date and account');
+  if(b.status==='pending'){if(pending.has(b.flatId))throw Error('Duplicate pending bookings for a flat');pending.add(b.flatId)}
+  if(b.status==='activated'){if(!Number.isSafeInteger(b.tenantId)||b.tenantId<1||activated.has(b.tenantId)||!validDate(b.actualMoveIn)||b.actualMoveIn<b.bookedDate||token>0&&b.actualMoveIn<b.tokenDate||b.actualMoveIn<b.moveIn&&b.autoActivated)throw Error('Invalid activated booking');activated.add(b.tenantId)}
+  if(b.status==='cancelled'&&!validDate(b.cancelDate))throw Error('Invalid cancellation date');
+  if(b.refund){if(b.status!=='cancelled'||bkAmount(b.refund.amount)!==token||token<=0||!validDate(b.refund.date)||b.refund.date<b.cancelDate||!String(b.refund.account||'').trim())throw Error('Invalid token refund');}
+  if(!Array.isArray(b.depositReceipts))throw Error('Invalid booking deposit receipt history');
+  let total=token;
+  for(const p of b.depositReceipts){if(b.status!=='activated'||bkAmount(p.amount)<=0||!validDate(p.date)||p.date<b.actualMoveIn||!String(p.account||'').trim())throw Error('Invalid deposit receipt');total=money(total+p.amount)}
+  if(total>deposit)throw Error('Deposit receipts exceed agreed deposit');
+ }
+ return s;
+}
+function bkCheckLinks(s,flats,tenants){
+ for(const b of s.rows){
+  const flat=flats.find(f=>f.id===b.flatId);if(!flat)throw Error('Booking references a missing flat.');
+  if(b.status==='pending'){
+   const active=tenants.filter(t=>t.flatId===b.flatId&&!t.movedOut);
+   if(active.length>1||active.some(t=>t.id!==b.prevTenantId)||(active.length&&flat.status!=='Occupied')||(!active.length&&flat.status!=='Vacant'))throw Error('Flat reservation conflicts with occupancy. Use booking handover.');
+   if(b.prevTenantId!=null&&!tenants.some(t=>t.id===b.prevTenantId&&t.flatId===b.flatId))throw Error('Booking references a missing previous tenant.');
+  }
+  if(b.status==='activated'){
+   const t=tenants.find(t=>t.id===b.tenantId);
+   if(!t||t.bookingId!==b.id||t.flatId!==b.flatId||money(t.deposit)!==bkActualCash(b)||money(t.agreedDeposit)!==money(b.deposit)||t.moveIn!==b.actualMoveIn)throw Error('Booking deposit or tenancy linkage changed. Use the booking workflow.');
+  }
+ }
+ for(const t of tenants.filter(t=>t.bookingId!=null))if(!s.rows.some(b=>b.id===t.bookingId&&b.tenantId===t.id&&b.status==='activated'))throw Error('Tenant is missing its activated booking.');
+}
+async function bkGuardSourceWrite(a){
+ const row=await a.get('settings',BOOK_KEY);
+ if(!row)return;
+ bkCheckLinks(bkState(row.value),await a.all('flats'),await a.all('tenants'));
+}
+async function bkRead(a){return bkState((await a.get('settings',BOOK_KEY))?.value)}
+async function bkGet(){return bkState(await getSetting(BOOK_KEY,null))}
+async function bkWrite(a,s){bkValidate(s);await a.put('settings',{key:BOOK_KEY,value:s})}
+function bkPending(s,flatId){return s.rows.find(b=>b.status==='pending'&&b.flatId===flatId)}
+function bkActualCash(b){return money(money(b.token)+(b.depositReceipts||[]).reduce((n,p)=>n+money(p.amount),0))}
+function bkStatus(b,tenants,today=localDate()){
+ if(b.status==='cancelled')return b.token>0&&!b.refund?'Cancelled · token refund pending':'Cancelled';
+ if(b.status==='activated')return 'Moved in';
+ if(tenants.some(t=>t.flatId===b.flatId&&!t.movedOut))return b.moveIn<=today?'Waiting for current tenant to vacate':'Booked · current tenant on notice';
+ const prior=b.prevTenantId==null?null:tenants.find(t=>t.id===b.prevTenantId&&t.flatId===b.flatId);
+ const earliest=prior?bkNextDay(prior.moveOutDate):b.moveIn;
+ if(!earliest)return 'Booked · verify former tenancy';
+ const due=earliest>b.moveIn?earliest:b.moveIn;
+ return due<=today?'Ready for move-in':'Reserved · move-in '+due;
+}
+function bkAgreementEnd(start,months){
+ const [y,m,d]=start.split('-').map(Number),target=new Date(y,m-1+months,1);
+ const last=new Date(target.getFullYear(),target.getMonth()+1,0).getDate();target.setDate(Math.min(d,last));target.setDate(target.getDate()-1);return localDate(target);
+}
+function bkEligibility(b,tenants,flat,date,automatic,allowSameDay=false){
+ const sameDay=!automatic&&allowSameDay;
+ if(!b||b.status!=='pending'||!flat||flat.id!==b.flatId||flat.status!=='Vacant'||!validDate(date)||date>localDate())return false;
+ if(tenants.some(t=>t.flatId===b.flatId&&!t.movedOut))return false;
+ const old=b.prevTenantId==null?null:tenants.find(t=>t.id===b.prevTenantId&&t.flatId===b.flatId);
+ if(b.prevTenantId!=null&&(!old||!old.movedOut||!validDate(old.moveOutDate)||date<(sameDay?old.moveOutDate:bkNextDay(old.moveOutDate))))return false;
+ // Avoid overlap with any previously recorded tenancies, not only the booking's predecessor.
+ if(tenants.some(t=>t.flatId===b.flatId&&t.movedOut&&(!validDate(t.moveOutDate)||(sameDay?date<t.moveOutDate:date<=t.moveOutDate))))return false;
+ if(date<b.bookedDate||b.token>0&&date<b.tokenDate)return false;
+ if(automatic&&(date<b.moveIn||!b.autoActivate))return false;
+ return true;
+}
+function bkAutoDate(b,tenants){
+ const old=tenants.find(t=>t.id===b.prevTenantId&&t.flatId===b.flatId);
+ const latest=tenants.filter(t=>t.flatId===b.flatId&&t.movedOut&&validDate(t.moveOutDate)).map(t=>bkNextDay(t.moveOutDate)).sort().at(-1)||'';
+ return [b.moveIn,b.token>0?b.tokenDate:'',old?bkNextDay(old.moveOutDate):'',latest].sort().at(-1);
+}
+async function bkActivateTx(a,s,b,date,automatic=false,allowSameDay=false){
+ const flat=await a.get('flats',b.flatId),tenants=await a.all('tenants');
+ if(!bkEligibility(b,tenants,flat,date,automatic,allowSameDay))throw Error('Cannot move in yet. Complete the previous move-out, check the date and confirm the flat is vacant.');
+ // Make previously identified legacy invoices tenancy-specific before another tenancy can
+ // occupy the same invoice month. Do not guess unresolved legacy ownership.
+ const bills=await a.all('billing');
+ for(const inv of bills.filter(x=>x.flatId===b.flatId&&x.tenantId==null)){
+  const owner=billOwner(inv,tenants);
+  if(!owner){if(inv.month===date.slice(0,7))throw Error('Resolve the unassigned invoice for this flat and move-in month before handover.');continue}
+  await a.put('billing',{...inv,tenantId:owner.id,tenantName:owner.name});
+ }
+ const now=new Date().toISOString(),held=bkActualCash(b),tenant={flatId:b.flatId,name:b.name,phone:b.phone||'',email:b.email||'',persons:b.persons||0,rent:b.rent,deposit:held,agreedDeposit:b.deposit,bookingId:b.id,moveIn:date,agreementDur:b.agreementDur,agreementEnd:bkAgreementEnd(date,parseInt(b.agreementDur)),noticePeriod:b.noticePeriod,remarks:b.notes||'',createdAt:now,updatedAt:now};
+ const id=await a.add('tenants',tenant);
+ Object.assign(b,{status:'activated',tenantId:id,actualMoveIn:date,autoActivated:automatic,activatedAt:now,updatedAt:now});
+ await a.put('flats',{...flat,status:'Occupied',rent:b.rent,updatedAt:now});
+ await bkWrite(a,s);
+ await a.add('auditLog',{ts:now,action:'booking move-in',entity:'booking',entityId:b.id,details:{tenantId:id,flatId:b.flatId,actualMoveIn:date,automatic,sameDayHandover:!!allowSameDay,tokenApplied:b.token,depositAgreed:b.deposit,depositHeld:held}});
+ return id;
+}
+async function bkTryAutoTx(a,flatId){
+ const s=await bkRead(a),b=bkPending(s,flatId);if(!b||!b.autoActivate)return null;
+ const tenants=await a.all('tenants'),flat=await a.get('flats',flatId),date=bkAutoDate(b,tenants);
+ if(!bkEligibility(b,tenants,flat,date,true))return null;
+ // Ambiguous historical invoice should leave a reservation, rather than block the outgoing move-out.
+ if((await a.all('billing')).some(i=>i.flatId===flatId&&i.tenantId==null&&i.month===date.slice(0,7)&&!billOwner(i,tenants)))return null;
+ // Locked accounting period: leave pending and require an explicit review rather than abort the old settlement.
+ const acc=(await a.get('settings',A4_KEY))?.value;
+ if(acc?.active&&acc.locks[a4Property(acc,flat.block)]&&date.slice(0,7)<=acc.locks[a4Property(acc,flat.block)])return null;
+ return bkActivateTx(a,s,b,date,true);
+}
+let bkSweepBusy=false;
+async function bkRunAuto(){
+ if(bkSweepBusy||mutationBusy||!db)return false;bkSweepBusy=true;let activated=0;
+ try{
+  const state=await bkGet(),tenants=await ga('tenants'),flats=await ga('flats');
+  for(const b of state.rows.filter(x=>x.status==='pending'&&x.autoActivate)){
+   if(!bkEligibility(b,tenants,flats.find(f=>f.id===b.flatId),bkAutoDate(b,tenants),true))continue;
+   try{const id=await atomic(['flats','tenants','billing','settings','auditLog'],a=>bkTryAutoTx(a,b.flatId));if(id)activated++}catch(e){console.warn('Booking activation left pending',e)}
+  }
+ }finally{bkSweepBusy=false}
+ if(activated){toast(activated+' booked tenancy moved in automatically');refresh();}
+ return !!activated;
+}
+async function bkSave(input,id=null,expected=null){
+ return atomic(['flats','tenants','settings','auditLog'],async a=>{
+  const s=await bkRead(a),flat=await a.get('flats',input.flatId),tenants=await a.all('tenants');if(!flat)throw Error('Flat not found');
+  const old=id==null?null:s.rows.find(b=>b.id===id);
+  if(id!=null&&(!old||old.status!=='pending'||JSON.stringify(old)!==expected||old.flatId!==input.flatId))throw Error('Booking changed. Reopen it.');
+  const duplicate=bkPending(s,input.flatId);if(duplicate&&duplicate.id!==id)throw Error('This flat already has a confirmed booking.');
+  const active=tenants.filter(t=>t.flatId===input.flatId&&!t.movedOut);
+  if(active.length>1)throw Error('Multiple active tenants; resolve the flat first.');
+  if(!old&&active.length&&!noticeInfo(active[0]))throw Error('Record notice for the current tenant before booking the flat.');
+  if(!old&&!active.length&&flat.status!=='Vacant')throw Error('Flat is not confirmed vacant.');
+  const token=bkAmount(input.token),deposit=bkAmount(input.deposit),rent=bkAmount(input.rent);
+  if(!String(input.name||'').trim()||input.deposit===''||input.deposit==null||rent<=0||token>deposit||!validDate(input.moveIn)||input.moveIn<localDate()&&(!old||input.moveIn!==old.moveIn))throw Error('Check name, rent, deposit, token and planned move-in date.');
+  const bookedDate=input.bookedDate||old?.bookedDate||localDate(),now=new Date().toISOString();if(!validDate(bookedDate)||bookedDate>localDate()||bookedDate>input.moveIn)throw Error('Booking date must be on or before the planned move-in and not in the future.');
+  if(token>0&&(!input.confirmed||!validDate(input.tokenDate)||input.tokenDate>localDate()||input.tokenDate<bookedDate||!String(input.tokenAccount||'').trim()||a4Cash(input.tokenAccount)==='1290'||input.tokenDate>input.moveIn))throw Error('Confirm actual token amount, account and date (booking date through move-in).');
+  let prev=old?.prevTenantId??active[0]?.id??null;
+  if(old&&active.length&&prev!==active[0].id)throw Error('Current tenancy changed unexpectedly; resolve the reservation.');
+  const b={...old,id:old?.id??s.next++,flatId:input.flatId,prevTenantId:prev,name:input.name.trim(),phone:String(input.phone||'').trim(),email:String(input.email||'').trim(),persons:Number(input.persons||0),deposit,rent,token,tokenDate:token?input.tokenDate:null,tokenAccount:token?String(input.tokenAccount).trim():'',tokenReference:token?String(input.tokenReference||'').trim():'',moveIn:input.moveIn,agreementDur:input.agreementDur,noticePeriod:input.noticePeriod,autoActivate:!!input.autoActivate,notes:String(input.notes||'').trim(),bookedDate,status:'pending',depositReceipts:[],updatedAt:now};
+  if(old)s.rows[s.rows.findIndex(x=>x.id===old.id)]=b;else s.rows.push(b);
+  await bkWrite(a,s);await a.add('auditLog',{ts:now,action:old?'edit future booking':'create future booking',entity:'booking',entityId:b.id,details:{before:old,after:b}});return b;
+ });
+}
+async function bkCancel(id,reason,expected){
+ if(!String(reason||'').trim())throw Error('Cancellation reason required.');
+ return atomic(['flats','settings','auditLog'],async a=>{
+  const s=await bkRead(a),b=s.rows.find(x=>x.id===id);if(!b||b.status!=='pending'||JSON.stringify(b)!==expected)throw Error('Booking changed; reopen.');
+  const now=new Date().toISOString();Object.assign(b,{status:'cancelled',cancelDate:localDate(),cancelReason:reason.trim(),updatedAt:now});
+  await bkWrite(a,s);await a.add('auditLog',{ts:now,action:'cancel booking',entity:'booking',entityId:id,details:{reason,tokenRefundDue:b.token}});return b;
+ });
+}
+async function bkRefund(id,input,expected){
+ if(!input.confirmed||!validDate(input.date)||input.date>localDate()||(!String(input.account||'').trim()||a4Cash(input.account)==='1290'))throw Error('Verify actual refund date and account.');
+ return atomic(['flats','settings','auditLog'],async a=>{
+  const s=await bkRead(a),b=s.rows.find(x=>x.id===id);if(!b||b.status!=='cancelled'||b.refund||b.token<=0||JSON.stringify(b)!==expected||input.date<b.cancelDate)throw Error('Refund already recorded or booking changed.');
+  b.refund={amount:b.token,date:input.date,account:input.account.trim(),reference:String(input.reference||'').trim()};b.updatedAt=new Date().toISOString();
+  await bkWrite(a,s);await a.add('auditLog',{ts:b.updatedAt,action:'booking token refund',entity:'booking',entityId:id,details:b.refund});return b;
+ });
+}
+async function bkReceiveDeposit(id,input,expected){
+ const amount=bkAmount(input.amount);if(!input.confirmed||amount<=0||!validDate(input.date)||input.date>localDate()||(!String(input.account||'').trim()||a4Cash(input.account)==='1290'))throw Error('Verify actual deposit receipt, date and account.');
+ return atomic(['flats','tenants','settings','auditLog'],async a=>{
+  const s=await bkRead(a),b=s.rows.find(x=>x.id===id);if(!b||b.status!=='activated'||JSON.stringify(b)!==expected||input.date<b.actualMoveIn)throw Error('Booking changed or receipt predates move-in.');
+  const t=await a.get('tenants',b.tenantId);
+  if(!t||t.movedOut||t.bookingId!==b.id||t.flatId!==b.flatId||money(t.deposit)!==bkActualCash(b))throw Error('Active tenancy or deposit balance changed; review records.');
+  if(amount>money(b.deposit-bkActualCash(b)))throw Error('Payment exceeds remaining agreed deposit.');
+  const now=new Date().toISOString(),receipt={amount,date:input.date,account:input.account.trim(),reference:String(input.reference||'').trim(),recordedAt:now};
+  b.depositReceipts.push(receipt);b.updatedAt=now;await bkWrite(a,s);await a.put('tenants',{...t,deposit:bkActualCash(b),updatedAt:now});
+  await a.add('auditLog',{ts:now,action:'booking deposit receipt',entity:'booking',entityId:id,details:{tenantId:t.id,receipt}});return b;
+ });
+}
+async function bkRefresh(){renderDash();renderFlats();renderTenants();renderBilling();if(tab==='finance')renderFinance()}
+function bkAccountOptions(accounts,selected){return [...new Set([selected,...accounts].filter(Boolean))].map(x=>`<option value="${esc(x)}" ${x===selected?'selected':''}>${esc(x)}</option>`).join('')}
+async function openBooking(flatId,id=null){
+ const [s,flat,tenants,ar]=await Promise.all([bkGet(),g('flats',flatId),ga('tenants'),getSetting('accounts','Cash,UPI / GPay')]);if(!flat)return toast('Flat not found.');
+ const b=id==null?bkPending(s,flatId):s.rows.find(x=>x.id===id&&x.flatId===flatId);
+ if(b&&id==null)return viewBooking(b.id);if(b&&b.status!=='pending')return viewBooking(b.id);
+ const old=tenants.find(t=>t.flatId===flatId&&!t.movedOut),notice=noticeInfo(old);
+ if(!b&&old&&!notice)return toast('Record the current tenant’s notice first.');
+ if(!b&&!old&&flat.status!=='Vacant')return toast('Flat is not confirmed vacant.');
+ const f=b||{},accounts=String(ar).split(',').map(x=>x.trim()).filter(Boolean),date=f.moveIn||(notice?bkNextDay(notice.end):localDate()),today=localDate();
+ openModal(b?'Edit booking':'Book incoming tenant',`<p class="ws-muted">${esc(wsFlat(flat))} ${old?' · Current tenant: '+esc(old.name):' · Currently vacant'}${notice?' · Expected vacancy '+esc(bkNextDay(notice.end)):''}</p>
+ <div class="fg"><label class="fl">Incoming tenant name *</label><input class="fc" id="bk-name" value="${esc(f.name||'')}" autocomplete="name"></div>
+ <div class="frow"><div class="fg"><label class="fl">Phone</label><input class="fc" id="bk-phone" type="tel" value="${esc(f.phone||'')}"></div><div class="fg"><label class="fl">Email</label><input class="fc" id="bk-email" type="email" value="${esc(f.email||'')}"></div></div>
+ <div class="frow"><div class="fg"><label class="fl">Agreed monthly rent (₹)</label><input class="fc" id="bk-rent" type="number" inputmode="decimal" min=".01" step=".01" value="${f.rent??flat.rent??''}"></div><div class="fg"><label class="fl">Agreed security deposit (₹)</label><input class="fc" id="bk-deposit" type="number" inputmode="decimal" min="0" step=".01" value="${f.deposit??''}"></div></div>
+ <div class="fg"><label class="fl">Booking confirmed on</label><input class="fc" id="bk-booked-date" type="date" max="${today}" value="${esc(f.bookedDate||today)}"></div>
+ <div class="fg"><label class="fl">Token advance actually received (₹)</label><input class="fc" id="bk-token" type="number" inputmode="decimal" min="0" step=".01" value="${f.token??0}"></div>
+ <div class="frow"><div class="fg"><label class="fl">Token received on</label><input class="fc" id="bk-token-date" type="date" max="${today}" value="${esc(f.tokenDate||today)}"></div><div class="fg"><label class="fl">Received in account</label><select class="fc" id="bk-token-account">${bkAccountOptions(accounts,f.tokenAccount)}</select></div></div>
+ <div class="fg"><label class="fl">Token reference (optional)</label><input class="fc" id="bk-token-reference" value="${esc(f.tokenReference||'')}"></div>
+ <div class="ws-review" id="bk-deposit-preview" aria-live="polite"></div>
+ <div class="frow"><div class="fg"><label class="fl">Planned move-in date</label><input class="fc" id="bk-move" type="date" value="${esc(date)}"></div><div class="fg"><label class="fl">Persons staying</label><input class="fc" id="bk-persons" type="number" min="0" step="1" value="${f.persons??0}"></div></div>
+ <div class="frow"><div class="fg"><label class="fl">Agreement duration</label><select class="fc" id="bk-dur">${['6 months','11 months','12 months','24 months'].map(x=>`<option ${(f.agreementDur||'11 months')===x?'selected':''}>${x}</option>`).join('')}</select></div><div class="fg"><label class="fl">Notice period</label><select class="fc" id="bk-notice">${['30 days','60 days','90 days'].map(x=>`<option ${(f.noticePeriod||'30 days')===x?'selected':''}>${x}</option>`).join('')}</select></div></div>
+ <div class="fg"><label class="fl">Notes</label><textarea class="fc" id="bk-notes">${esc(f.notes||'')}</textarea></div>
+ <label class="f3-check"><input id="bk-auto" type="checkbox" ${f.autoActivate!==false?'checked':''}> Automatically move in on the agreed date once the previous tenant has completed move-out. Turn off if arrival is uncertain.</label>
+ <p class="ws-muted">Automatic move-in assumes the planned arrival happened; it runs when the app is open. If the old tenant leaves late, it waits until the next day after actual move-out. For a confirmed same-day handover, use Confirm actual move-in.</p>
+ <label class="f3-check"><input type="checkbox" id="bk-confirm"> I confirm the token amount is money actually received (if any), to be applied to the new tenant's security deposit.</label>
+ <button class="btn btn-primary btn-full" id="bk-save">Save booking</button>`);
+ const val=x=>document.getElementById(x).value,draw=()=>{const dep=money(val('bk-deposit')),token=money(val('bk-token'));document.getElementById('bk-deposit-preview').textContent=token>dep?'Token cannot exceed agreed deposit':'Remaining deposit to collect: '+wsMoney(Math.max(0,dep-token))};document.getElementById('bk-deposit').oninput=draw;document.getElementById('bk-token').oninput=draw;draw();
+ document.getElementById('bk-save').onclick=()=>guarded(async()=>{const n=await bkSave({flatId,name:val('bk-name'),phone:val('bk-phone'),email:val('bk-email'),rent:val('bk-rent'),deposit:val('bk-deposit'),token:val('bk-token'),bookedDate:val('bk-booked-date'),tokenDate:val('bk-token-date'),tokenAccount:val('bk-token-account'),tokenReference:val('bk-token-reference'),moveIn:val('bk-move'),persons:val('bk-persons'),agreementDur:val('bk-dur'),noticePeriod:val('bk-notice'),notes:val('bk-notes'),autoActivate:document.getElementById('bk-auto').checked,confirmed:document.getElementById('bk-confirm').checked},b?.id??null,b?JSON.stringify(b):null);toast('Booking saved');bkRefresh();viewBooking(n.id);setTimeout(()=>bkRunAuto().catch(console.warn),250)});
+}
+async function openBookings(){
+ const [s,flats,tenants]=await Promise.all([bkGet(),ga('flats'),ga('tenants')]),ids=new Set(filterByBuilding(flats).map(f=>f.id));
+ const rows=s.rows.filter(b=>ids.has(b.flatId)).sort((a,b)=>Number(b.status==='pending')-Number(a.status==='pending')||b.id-a.id);
+ const eligible=filterByBuilding(flats).filter(f=>!bkPending(s,f.id)&&(f.status==='Vacant'||tenants.some(t=>t.flatId===f.id&&noticeInfo(t))));
+ openModal('Bookings & upcoming move-ins',`<p class="ws-muted">One pending booking per flat. Current tenants stay active until move-out is recorded.</p>
+ ${eligible.length?`<div class="fg"><label class="fl">Book a flat</label><select class="fc" id="bk-flat-pick">${eligible.map(f=>`<option value="${f.id}">${esc(wsFlat(f))}</option>`).join('')}</select></div><button class="btn btn-primary btn-full" onclick="openBooking(Number(document.getElementById('bk-flat-pick').value))">+ New booking</button>`:''}
+ <div class="sh"><span class="st">Bookings</span></div>
+ ${rows.map(b=>`<button class="ws-row" onclick="viewBooking(${b.id})"><span><strong>${esc(b.name)} · ${esc(wsFlat(flats.find(f=>f.id===b.flatId)))}</strong><small>${esc(bkStatus(b,tenants))} · ${esc(b.moveIn)}</small></span><b>${wsMoney(b.token)} ›</b></button>`).join('')||'<p class="ws-muted">No bookings for this building.</p>'}`);
+}
+async function viewBooking(id){
+ const [s,tenants,flats]=await Promise.all([bkGet(),ga('tenants'),ga('flats')]),b=s.rows.find(x=>x.id===id);if(!b)return toast('Booking not found.');
+ const flat=flats.find(f=>f.id===b.flatId),old=tenants.find(t=>t.id===b.prevTenantId),newT=tenants.find(t=>t.id===b.tenantId),held=bkActualCash(b),pending=b.status==='pending',ready=pending&&flat?.status==='Vacant'&&!tenants.some(t=>t.flatId===b.flatId&&!t.movedOut);
+ openModal('Booking #'+b.id,`<div class="f3-panel"><h3>${esc(b.name)}</h3><p class="ws-muted">${esc(wsFlat(flat))} · ${esc(bkStatus(b,tenants))}</p><div class="ws-review"><dl><dt>Current / previous tenant</dt><dd>${esc(old?.name||'—')}</dd><dt>Agreed move-in</dt><dd>${esc(b.moveIn)}</dd>${b.actualMoveIn?`<dt>Actual move-in</dt><dd>${esc(b.actualMoveIn)}</dd>`:''}<dt>Monthly rent</dt><dd>${wsMoney(b.rent)}</dd><dt>Agreed deposit</dt><dd>${wsMoney(b.deposit)}</dd><dt>Token received</dt><dd>${wsMoney(b.token)}</dd><dt>Deposit receipts (incl. token)</dt><dd>${wsMoney(held)}</dd><dt>Remaining to collect</dt><dd>${b.status==='cancelled'?'—':wsMoney(b.deposit-held)}</dd>${b.status==='cancelled'?'<dt>Token refund due</dt><dd>'+wsMoney(b.refund?0:b.token)+'</dd>':''}</dl></div><p class="ws-muted">${b.token?esc(b.tokenDate)+' · '+esc(b.tokenAccount)+' · '+esc(b.tokenReference||'No reference'):''}</p></div>
+ ${pending?`<p class="ws-muted">${b.autoActivate?'Automatic activation enabled.':'Waiting for manual move-in confirmation.'} ${ready?'Flat vacant; confirm arrival or wait for agreed date.':'Current occupancy remains unchanged.'}</p><button class="btn btn-outline btn-full" onclick="openBooking(${b.flatId},${id})">Edit / reschedule booking</button>${ready?`<button class="btn btn-primary btn-full" onclick="bkMoveInForm(${id})">Confirm actual move-in</button>`:''}<button class="btn btn-ghost btn-full" onclick="bkCancelForm(${id})">Cancel booking</button>`:''}
+ ${b.status==='activated'&&newT&&!newT.movedOut?`<button class="btn btn-primary btn-full" onclick="viewTenant(${newT.id})">Open new tenant</button>${held<b.deposit?`<button class="btn btn-outline btn-full" onclick="bkDepositForm(${id})">Record remaining deposit received</button>`:''}`:''}
+ ${b.status==='cancelled'&&b.token>0&&!b.refund?`<button class="btn btn-outline btn-full" onclick="bkRefundForm(${id})">Record token refund actually paid</button>`:''}
+ ${(b.depositReceipts||[]).map(p=>`<p class="ws-muted">Deposit receipt · ${esc(p.date)} · ${esc(p.account)} · ${wsMoney(p.amount)} · ${esc(p.reference||'')}</p>`).join('')}
+ ${b.cancelReason?`<p class="ws-muted">Cancellation: ${esc(b.cancelReason)}</p>`:''}<button class="btn btn-ghost btn-full" onclick="openBookings()">All bookings</button>`);
+}
+async function bkMoveInForm(id){
+ const [s,tenants]=await Promise.all([bkGet(),ga('tenants')]),b=s.rows.find(x=>x.id===id);if(!b||b.status!=='pending')return toast('Booking no longer pending.');
+ const date=bkAutoDate(b,tenants);
+ openModal('Confirm actual move-in',`<p class="ws-muted">${esc(b.name)} · Reservation becomes a separate active tenancy. The token will transfer to deposit held; no second cash receipt is created.</p><div class="fg"><label class="fl">Actual move-in date</label><input class="fc" id="bk-actual" type="date" value="${esc(date>localDate()?localDate():date)}" max="${localDate()}"></div><label class="f3-check"><input type="checkbox" id="bk-handover"> I confirm key handover and actual arrival.</label><label class="f3-check"><input type="checkbox" id="bk-same-day"> Allow handover on the previous tenant’s recorded move-out date. Check the final rent invoice and new rent proration to avoid charging both tenants for the same day.</label><button class="btn btn-primary btn-full" id="bk-move-save">Activate tenancy</button>`);
+ document.getElementById('bk-move-save').onclick=()=>guarded(async()=>{if(!document.getElementById('bk-handover').checked)throw Error('Confirm actual handover.');const d=document.getElementById('bk-actual').value,sameDay=document.getElementById('bk-same-day').checked;const tid=await atomic(['flats','tenants','billing','settings','auditLog'],async a=>{const st=await bkRead(a),fresh=st.rows.find(x=>x.id===id);if(JSON.stringify(fresh)!==JSON.stringify(b))throw Error('Booking changed. Reopen.');return bkActivateTx(a,st,fresh,d,false,sameDay)});toast('New tenant moved in · flat occupied');bkRefresh();viewTenant(tid)});
+}
+async function bkCancelForm(id){const s=await bkGet(),b=s.rows.find(x=>x.id===id);if(!b||b.status!=='pending')return;openModal('Cancel reservation',`<p class="ws-warning">Cancel the reservation without changing the current tenant. Any token remains a refundable liability until you record the actual refund.</p><div class="fg"><label class="fl">Reason</label><textarea class="fc" id="bk-cancel-reason"></textarea></div><button class="btn btn-red btn-full" id="bk-cancel-save">Cancel reservation</button>`);document.getElementById('bk-cancel-save').onclick=()=>guarded(async()=>{await bkCancel(id,document.getElementById('bk-cancel-reason').value,JSON.stringify(b));toast('Booking cancelled');bkRefresh();viewBooking(id)})}
+async function bkRefundForm(id){return bkCashForm(id,true)}
+async function bkDepositForm(id){return bkCashForm(id,false)}
+async function bkCashForm(id,refund){
+ const [s,ar]=await Promise.all([bkGet(),getSetting('accounts','Cash,UPI / GPay')]),b=s.rows.find(x=>x.id===id);if(!b)return;
+ const amount=refund?b.token:money(b.deposit-bkActualCash(b)),accounts=String(ar).split(',').map(x=>x.trim()).filter(Boolean);
+ openModal(refund?'Record token refund':'Record security deposit receipt',`<p class="ws-muted">${esc(b.name)} · ${refund?'Record actual refund paid':'Remaining agreed deposit to collect'}: ${wsMoney(amount)}</p><div class="fg"><label class="fl">Amount (₹)</label><input class="fc" id="bk-cash-amount" type="number" inputmode="decimal" min=".01" step=".01" max="${amount}" value="${amount}" ${refund?'readonly':''}></div><div class="frow"><div class="fg"><label class="fl">Date</label><input class="fc" id="bk-cash-date" type="date" max="${localDate()}" value="${localDate()}"></div><div class="fg"><label class="fl">Account</label><select class="fc" id="bk-cash-account">${bkAccountOptions(accounts,b.tokenAccount)}</select></div></div><div class="fg"><label class="fl">Reference (optional)</label><input class="fc" id="bk-cash-reference"></div><label class="f3-check"><input type="checkbox" id="bk-cash-confirm"> I verify this money was actually ${refund?'paid':'received'} and not already recorded.</label><button class="btn btn-primary btn-full" id="bk-cash-save">Save transaction</button>`);
+ document.getElementById('bk-cash-save').onclick=()=>guarded(async()=>{const input={amount:document.getElementById('bk-cash-amount').value,date:document.getElementById('bk-cash-date').value,account:document.getElementById('bk-cash-account').value,reference:document.getElementById('bk-cash-reference').value,confirmed:document.getElementById('bk-cash-confirm').checked};await (refund?bkRefund(id,input,JSON.stringify(b)):bkReceiveDeposit(id,input,JSON.stringify(b)));toast(refund?'Token refund recorded':'Deposit receipt recorded');bkRefresh();viewBooking(id)});
 }
 
 window.addEventListener('unhandledrejection',e=>{console.error(e.reason);toast('⚠️ Operation failed. No success was confirmed.');});
