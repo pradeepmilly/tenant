@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Property Manager">
-<title>Property Manager 5.0</title>
+<title>Property Manager 5.1</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/apple-touch-icon.png"><link rel="icon" href="./icons/icon-192.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -474,7 +474,7 @@ body.dark .f3-hero{background:linear-gradient(145deg,#193449,#185760)}body.dark 
     </div>
     <div class="ws-bill-controls">
       <div class="srch"><span class="srch-ico" aria-hidden="true">⌕</span><input type="search" id="bill-srch" aria-label="Search invoices" placeholder="Search tenant, building or flat…" oninput="renderBilling()"></div>
-      <div class="ws-date-row"><input class="fc" id="ws-bill-month" type="month" aria-label="Rent period" onchange="wsSetMonth(this.value,'All',document.getElementById('bill-srch').value)"><button class="btn btn-ghost" onclick="wsCurrentBilling()">This month</button><span class="ws-muted" id="ws-bill-count" role="status"></span></div>
+      <div class="fg"><label class="fl" for="bill-view">View by</label><select class="fc" id="bill-view" onchange="setBillView(this.value)"><option value="rent">Rental month (service period)</option><option value="due">Due month (collection schedule)</option></select><div class="ws-muted" id="bill-policy-note"></div></div><div class="ws-date-row"><input class="fc" id="ws-bill-month" type="month" aria-label="Rent period" onchange="wsSetMonth(this.value,'All',document.getElementById('bill-srch').value,true)"><button class="btn btn-ghost" onclick="wsCurrentBilling()">This month</button><span class="ws-muted" id="ws-bill-count" role="status"></span></div>
     </div>
     <div class="chips" id="bill-chips">
       <button class="chip active" onclick="setBillFilter('All',this)">All</button>
@@ -740,7 +740,7 @@ const XLSX=(()=>{
 })();
 
 // Application shell: install, offline cache, safe update / storage and first-run setup.
-const PM_VERSION='5.0.0';
+const PM_VERSION='5.1.0';
 let pmInstallPrompt=null,pmRegistration=null,pmReloadForUpdate=false,pmBootReady=false;
 const pmInstalled=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone);
 function pmCanServiceWorker(){return 'serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:'}
@@ -788,12 +788,14 @@ async function pmFirstRun(){
  <div class="fg"><label class="fl" for="pm-owner">Property / portfolio name *</label><input class="fc" id="pm-owner" maxlength="100" placeholder="e.g. My Apartments" autocomplete="organization"></div>
  <div class="fg"><label class="fl" for="pm-buildings">Building / block names (optional)</label><input class="fc" id="pm-buildings" maxlength="300" placeholder="e.g. Block A, Block B"></div>
  <div class="fg"><label class="fl" for="pm-accounts">Payment accounts</label><input class="fc" id="pm-accounts" maxlength="300" value="Cash,Bank,UPI"></div>
+ <div class="fg"><label class="fl" for="pm-rent-mode">Rent collection schedule</label><select class="fc" id="pm-rent-mode"><option value="postpaid">Postpaid — January rent due in February</option><option value="prepaid">Prepaid — January rent due in January</option></select></div><div class="fg"><label class="fl" for="pm-rent-day">Rent due day (1–28)</label><input class="fc" id="pm-rent-day" type="number" min="1" max="28" value="1"></div>
  <button class="btn btn-primary btn-full" id="pm-start">Create empty workspace</button><button class="btn btn-outline btn-full" onclick="openFullRestore()">Restore existing full JSON backup</button><p class="ws-muted">No sample tenants, buildings, invoices or cash balances are created. You can edit settings later.</p>`);
  document.getElementById('pm-start').onclick=()=>guarded(async()=>{
   const name=document.getElementById('pm-owner').value.trim(),blocks=document.getElementById('pm-buildings').value.split(',').map(x=>x.trim()).filter(Boolean),accounts=document.getElementById('pm-accounts').value.split(',').map(x=>x.trim()).filter(Boolean);
+  const mode=document.getElementById('pm-rent-mode').value,day=Number(document.getElementById('pm-rent-day').value);if(!Number.isInteger(day)||day<1||day>28)throw Error('Rent due day must be 1 to 28');
   if(!name||!accounts.length)throw Error('Enter a property name and at least one payment account.');
   if(blocks.includes('__custom__')||blocks.some(x=>x.toLowerCase()==='all'))throw Error('Use building names other than All or __custom__.');
-  await atomic(['settings'],async a=>{if(await a.get('settings','pm:onboarding')||await a.get('settings','society'))throw Error('Workspace already set up; refresh');for(const [key,value] of [['society',name],['blocks',[...new Set(blocks)].join(',')],['accounts',[...new Set(accounts)].join(',')],['pm:onboarding','1']])await a.put('settings',{key,value})});
+  await atomic(['settings'],async a=>{if(await a.get('settings','pm:onboarding')||await a.get('settings','society'))throw Error('Workspace already set up; refresh');for(const [key,value] of [['society',name],['blocks',[...new Set(blocks)].join(',')],['accounts',[...new Set(accounts)].join(',')],['rentCollectionMode',mode],['rentDueDay',String(day)],['pm:onboarding','1']])await a.put('settings',{key,value})});
   closeModal();renderDash();toast('Empty workspace created');editId=null;openFlatForm();
  });
 }
@@ -917,9 +919,7 @@ async function calcLateFee(bill){
   const feeType=await getSetting('lateFeeType','flat');
   const graceDays=parseInt(await getSetting('lateGraceDays','5'))||0;
   const dueDay=parseInt(await getSetting('rentDueDay','1'))||1;
-  const [y,m]=bill.month.split('-').map(Number);
-  // Rent is postpaid: the bill's "month" is the month of stay, and rent for it
-  // falls due on rentDueDay of the FOLLOWING month (e.g. June rent due July 1).
+  // Late fees begin after the invoice-specific due date plus grace.
   const dueDate=new Date(dueDateFor(bill,dueDay)+'T00:00:00');
   const today=new Date();today.setHours(0,0,0,0);
   const daysLate=Math.max(0,Math.floor((today-dueDate)/86400000)-graceDays);
@@ -1062,7 +1062,7 @@ function openAdd(){
 // Old tenants stay in the table with movedOut:true, so never pick by flatId alone.
 
 // One source of truth for dates, amounts, balance and invoice ownership.
-// Billing "month" is the rental/service month; rent is due in the following month.
+// Billing month is the rental/service month; due date is independently stored.
 const money=v=>{const n=Number(v);return Number.isFinite(n)?Math.round(n*100)/100:0};
 const positive=v=>Number.isFinite(Number(v))&&Number(v)>=0;
 const validMonth=v=>typeof v==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
@@ -1119,7 +1119,27 @@ function utilityCash(b,type){return b[type+'CashPaid']!=null?money(b[type+'CashP
 function utilityBalance(b,type){return Math.max(0,money(money(b[type+'Amount'])-utilityCash(b,type)-money(b[type+'DepositApplied'])))}
 function cashCollected(b){return money(money(b.rentPaid)+utilityCash(b,'water')+utilityCash(b,'elec'))}
 function invoiceTotal(b){return money(money(b.rentDue)+money(b.waterAmount)+money(b.elecAmount))}
-function dueDateFor(b,day=1){if(validDate(b.dueDate))return b.dueDate;if(!validMonth(b.month))return '';const [y,m]=b.month.split('-').map(Number);return localDate(new Date(y,m,Math.min(28,Math.max(1,Number(day)||1))))}
+function rentMode(value){return value==='prepaid'?'prepaid':'postpaid'}
+function rentDay(value){const n=Number(value);return Number.isFinite(n)?Math.min(28,Math.max(1,Math.floor(n||1))):1}
+function rentModeLabel(mode){return rentMode(mode)==='prepaid'?'Prepaid':'Postpaid'}
+function rentMonthOffset(month,offset){if(!validMonth(month))return '';const [y,m]=month.split('-').map(Number);return localDate(new Date(y,m-1+offset,1)).slice(0,7)}
+function dueDateFor(b,day=1){if(validDate(b.dueDate))return b.dueDate;if(!validMonth(b.month))return '';return rentMonthOffset(b.month,rentMode(b.rentCollectionMode)==='prepaid'?0:1)+'-'+String(rentDay(day)).padStart(2,'0')}
+function invoiceRentMode(b){if(b.rentCollectionMode==='prepaid'||b.rentCollectionMode==='postpaid')return b.rentCollectionMode;if(validDate(b.dueDate)&&b.dueDate.slice(0,7)===b.month)return 'prepaid';return 'postpaid'}
+function rentSchedule(month,mode,day,tenant){mode=rentMode(mode);let dueDate=dueDateFor({month,rentCollectionMode:mode},day);if(mode==='prepaid'&&validDate(tenant?.moveIn)&&tenant.moveIn.slice(0,7)===month&&tenant.moveIn>dueDate)dueDate=tenant.moveIn;return {rentCollectionMode:mode,dueDate}}
+async function rentPolicy(a){const read=async(key,fallback)=>a?(await a.get('settings',key))?.value??fallback:await getSetting(key,fallback);return {mode:rentMode(await read('rentCollectionMode','postpaid')),day:rentDay(await read('rentDueDay','1'))}}
+function rentScheduleText(b,day){return rentModeLabel(invoiceRentMode(b))+' · Due '+wsDate(dueDateFor(b,day))}
+function invoiceMatchesMonth(b,month,view,day){return (view==='due'?dueDateFor(b,day).slice(0,7):b.month)===month}
+let billView='rent';
+function setBillView(view){billView=view==='due'?'due':'rent';wsSetMonth(monthKey(),'All',document.getElementById('bill-srch').value,true)}
+async function freezeLegacyRentDates(a,oldDay){for(const b of await a.all('billing'))if(!validDate(b.dueDate)&&validMonth(b.month))await a.put('billing',{...b,rentCollectionMode:invoiceRentMode(b),dueDate:dueDateFor(b,oldDay)})}
+async function saveRentPolicySettings(entries){
+ const keys=Object.fromEntries(entries);if('rentCollectionMode' in keys&&!['prepaid','postpaid'].includes(keys.rentCollectionMode))throw Error('Select prepaid or postpaid rent');
+ if('rentDueDay' in keys&&(Number(keys.rentDueDay)<1||Number(keys.rentDueDay)>28||!Number.isInteger(Number(keys.rentDueDay))))throw Error('Rent due day must be 1 to 28');
+ return atomic(['settings','billing','auditLog'],async a=>{const old=await rentPolicy(a);const next={mode:rentMode(keys.rentCollectionMode??old.mode),day:rentDay(keys.rentDueDay??old.day)};
+ if(old.mode!==next.mode||old.day!==next.day){await freezeLegacyRentDates(a,old.day);await a.add('auditLog',{ts:new Date().toISOString(),action:'rent schedule setting',entity:'settings',details:{before:old,after:next,note:'Existing invoice dates retained'}})}
+ for(const [key,value] of entries)await a.put('settings',{key,value});
+ })
+}
 function isOverdue(b,day=1,today=localDate()){const due=dueDateFor(b,day);return rentBalance(b)>0&&!!due&&today>due}
 function statusFor(b,day=1,today=localDate()){if(rentBalance(b)===0)return 'Paid';if(money(b.rentPaid)+money(b.rentDepositApplied)>0)return 'Partial';return isOverdue(b,day,today)?'Overdue':'Pending'}
 // Keep canonical accounting statuses (Paid/Partial/etc.) for existing reports and filters.
@@ -1359,7 +1379,7 @@ async function addBill(data,merge=false){
   const bills=await a.all('billing');const ex=bills.find(b=>sameInvoice(b,data));
   if(ex){if(merge)throw new Error('Invoice already exists; edit it instead');return ex.id}
   if(data.tenantId!=null&&bills.some(b=>b.flatId===data.flatId&&b.month===data.month&&b.tenantId==null&&!b.tenantName))throw new Error('Unassigned legacy invoice exists for this flat and month. Assign it before creating another.');
-  return a.add('billing',normalizeBill({...data,dueDate:dueDateFor(data,day)},day));
+  const policy=await rentPolicy(a),t=data.tenantId?await a.get('tenants',data.tenantId):null;return a.add('billing',normalizeBill({...data,...(validDate(data.dueDate)?{rentCollectionMode:invoiceRentMode(data),dueDate:data.dueDate}:rentSchedule(data.month,policy.mode,policy.day,t))},policy.day));
  });
 }
 
@@ -1764,19 +1784,21 @@ function collectionEntries(bills,payments){
 let wsBillingRun=0;
 async function renderBilling(){
  const run=++wsBillingRun,scope=activeBuilding,mk=monthKey(),filter=billFilter,query=document.getElementById('bill-srch').value;
- const day=await getSetting('rentDueDay','1');
+ const policy=await rentPolicy(),day=policy.day,view=billView;
  const [allFlats,tenants,allBills,payments]=await Promise.all(['flats','tenants','billing','payments'].map(ga));
- const flats=filterByBuilding(allFlats),ids=new Set(flats.map(f=>f.id)),bills=allBills.filter(b=>ids.has(b.flatId)&&b.month===mk);
+ const flats=filterByBuilding(allFlats),ids=new Set(flats.map(f=>f.id)),bills=allBills.filter(b=>ids.has(b.flatId)&&invoiceMatchesMonth(b,mk,view,day));
  if(run!==wsBillingRun||scope!==activeBuilding||mk!==monthKey())return;
- document.getElementById('mlbl').textContent=monthLabel()+' · Rent period';
+ document.getElementById('mlbl').textContent=monthLabel()+(view==='due'?' · Due month':' · Rent period');
+ document.getElementById('bill-view').value=view;document.getElementById('bill-policy-note').textContent=view==='due'?'Issued invoices due in this month, regardless of rental month. Switch to Rental month to create missing invoices.':'New invoices: '+rentModeLabel(policy.mode)+' · Day '+day+' · '+(policy.mode==='postpaid'?'following month':'same month')+'. Existing due dates retained.';
+ const noEntry=document.querySelector('#bill-chips .chip[onclick*="NoEntry"]');if(noEntry)noEntry.style.display=view==='due'?'none':'';
  document.getElementById('ws-bill-month').value=mk;
  const paid=bills.filter(b=>rentBalance(b)===0).length,unpaid=bills.filter(b=>rentBalance(b)>0).length,cash=bills.reduce((sum,b)=>sum+cashCollected(b),0);
  document.getElementById('bill-summary').innerHTML=`<div class="srow"><div class="scard"><div class="snum" style="color:var(--green)">${paid}</div><div class="slbl">Rent settled</div></div><div class="scard"><div class="snum" style="color:var(--red)">${unpaid}</div><div class="slbl">Rent outstanding</div></div><div class="scard"><div class="snum" style="font-size:14px">₹${money(cash).toLocaleString('en-IN')}</div><div class="slbl">Cash collected</div></div></div>`;
  const by=new Map();for(const p of collectionEntries(bills,payments)){const a=by.get(p.account)||{amount:0,count:0};a.amount=money(a.amount+p.amount);a.count++;by.set(p.account,a)}
- document.getElementById('acct-summary').innerHTML=by.size?`<div class="sh"><span class="st">Collection by mode (invoice month)</span><button class="btn btn-sm btn-ghost" onclick="showReport('accounts')">All time ›</button></div><div class="acct-grid">${[...by].map(([a,p])=>`<div class="acct-card" onclick="showReport('accountDetail',${jsAttr(a)})"><div class="acct-amt">₹${p.amount.toLocaleString('en-IN')}</div><div class="acct-name">${esc(a)}</div><div class="acct-count">${p.count} allocation(s)</div></div>`).join('')}</div>`:'';
+ document.getElementById('acct-summary').innerHTML=by.size?`<div class="sh"><span class="st">Collection by payment account (selected invoices)</span><button class="btn btn-sm btn-ghost" onclick="showReport('accounts')">All time ›</button></div><div class="acct-grid">${[...by].map(([a,p])=>`<div class="acct-card" onclick="showReport('accountDetail',${jsAttr(a)})"><div class="acct-amt">₹${p.amount.toLocaleString('en-IN')}</div><div class="acct-name">${esc(a)}</div><div class="acct-count">${p.count} allocation(s)</div></div>`).join('')}</div>`:'';
  let entries=bills.map(b=>({bill:b,flat:flats.find(f=>f.id===b.flatId),ten:billOwner(b,tenants)}));
  // Show missing entries per eligible tenancy, not per present-day occupancy.
- for(const t of tenants.filter(t=>ids.has(t.flatId)&&occupies(t,mk))){
+ if(view==='rent')for(const t of tenants.filter(t=>ids.has(t.flatId)&&occupies(t,mk))){
   const related=bills.some(b=>billBelongs(b,t,tenants));
   if(!related)entries.push({bill:null,flat:flats.find(f=>f.id===t.flatId),ten:t});
  }
@@ -1789,7 +1811,7 @@ async function renderBilling(){
  if(run!==wsBillingRun||scope!==activeBuilding||mk!==monthKey())return;
  document.getElementById('bill-list').innerHTML=entries.map(({bill:b,flat:f,ten},i)=>{
   const rentDue=b?money(b.rentDue):rentForStay(ten.rent,ten,mk),status=b?statusFor(b,day):'No Entry',remaining=b?rentBalance(b):rentDue,water=b?utilityBalance(b,'water'):0,elec=b?utilityBalance(b,'elec'):0;
-  return `<div class="card"><div class="bill-row"><div><div class="cname">${esc(f.block)} — ${esc(f.flatNo)}</div><div class="bill-sub">${esc(ten?.name||b?.tenantName||'Unassigned tenancy')} · Rent due ₹${rentDue.toLocaleString('en-IN')}</div>${b?`<div class="bill-sub">${noticeInfo(ten)?noticeBadge(ten)+' · ':''}Rent cash received ${depositAmountText(b.rentPaid)} · Rent balance ${depositAmountText(remaining)}</div>${money(b.rentDepositApplied)>0?`<div class="bill-sub" style="color:var(--purple);font-weight:800">🔐 Security deposit adjusted: ${depositAmountText(b.rentDepositApplied)}</div>`:''}`:''}</div><div>${b?depositRentBadge(b,day):'<span class="badge bg-yellow">No Entry</span>'}</div></div>
+  return `<div class="card"><div class="bill-row"><div><div class="cname">${esc(f.block)} — ${esc(f.flatNo)}</div><div class="bill-sub">${esc(ten?.name||b?.tenantName||'Unassigned tenancy')} · Rent due ₹${rentDue.toLocaleString('en-IN')}</div><div class="bill-sub"><b>${esc(rentPeriodLabel(b?.month||mk))}</b> · ${esc(rentScheduleText(b||{month:mk,...rentSchedule(mk,policy.mode,day,ten)},day))}</div>${b?`<div class="bill-sub">${noticeInfo(ten)?noticeBadge(ten)+' · ':''}Rent cash received ${depositAmountText(b.rentPaid)} · Rent balance ${depositAmountText(remaining)}</div>${money(b.rentDepositApplied)>0?`<div class="bill-sub" style="color:var(--purple);font-weight:800">🔐 Security deposit adjusted: ${depositAmountText(b.rentDepositApplied)}</div>`:''}`:''}</div><div>${b?depositRentBadge(b,day):'<span class="badge bg-yellow">No Entry</span>'}</div></div>
   ${b?`<div class="util-row">${money(b.waterAmount)>0?`<span>💧 Balance ₹${water.toLocaleString('en-IN')}</span>`:''}${money(b.elecAmount)>0?`<span>⚡ Balance ₹${elec.toLocaleString('en-IN')}</span>`:''}${fees[i]>0?`<span style="color:var(--red)">⏰ Estimated late fee ₹${fees[i].toLocaleString('en-IN')} (not posted)</span>`:''}</div>`:''}
   <div class="cact">${b?(remaining>0?`<button class="btn btn-sm btn-green" onclick="wsOpenRent(${b.id})">Record rent</button>`:''):`<button class="btn btn-sm btn-amber" onclick="openBillForTenancy(${f.id},${ten.id})">+ Create invoice</button>`}
   ${b&&remaining>0&&ten&&!ten.movedOut?`<button class="btn btn-sm btn-outline" onclick="openRentDeposit(${b.id})">🔐 Adjust from deposit</button>`: ''}
@@ -1903,7 +1925,7 @@ async function refreshBillFlatOpts(selectedFlatId){
 async function openBillForm(flatId,billData){
   const allFlats=await ga('flats');
   const f=billData||{};
-  const mk=monthKey();
+  const policy=await rentPolicy(),mk=billView==='due'?rentMonthOffset(monthKey(),policy.mode==='postpaid'?-1:0):monthKey();
   const accts=(await getSetting('accounts','Cash,UPI,Bank,Cheque')).split(',');
 
   // Get unique building list from occupied flats
@@ -1936,12 +1958,13 @@ async function openBillForm(flatId,billData){
     </div>
     <div id="bill-warn"></div><div class="fg"><label class="fl">Tenancy / tenant *</label><select class="fc" id="bf-tenant" onchange="onBillTenantChange()"><option value="">Select tenancy…</option></select></div>
     <div class="frow">
-      <div class="fg"><label class="fl">Month *</label>
+      <div class="fg"><label class="fl">Rental month *</label>
         <input class="fc" id="bf-month" type="month" value="${f.month||mk}" oninput="onBillMonthChange()"></div>
       <div class="fg"><label class="fl">Account / Bank</label>
         <select class="fc" id="bf-acct">${acctOpts}</select></div>
     </div>
     <div style="padding:8px 0 4px;font-size:12px;font-weight:800;color:var(--amber);text-transform:uppercase;letter-spacing:.5px">— Rent —</div>
+    <div class="ws-review" id="bf-rent-schedule">${esc(rentScheduleText(f.month?f:{month:mk,...rentSchedule(mk,policy.mode,policy.day)},policy.day))}</div>
     <div id="bf-prorate-note"></div>
     ${money(f.rentDepositApplied)>0?`<div class="ws-warning">🔐 ${esc(rentDisplayStatus(f))}: ${depositAmountText(f.rentDepositApplied)}<br>Remaining rent: ${depositAmountText(rentBalance(f))}. This is a non-cash credit; do not enter it as rent collected.</div>`:''}
     <div class="frow">
@@ -2047,6 +2070,7 @@ function calcTotal(){
 }
 
 
+async function updateBillRentSchedule(){const el=document.getElementById('bf-rent-schedule'),month=document.getElementById('bf-month')?.value;if(!el||!validMonth(month)||editId)return;const id=Number(document.getElementById('bf-tenant')?.value),[policy,t]=await Promise.all([rentPolicy(),id?g('tenants',id):Promise.resolve(null)]);if(el.isConnected&&month===document.getElementById('bf-month')?.value&&id===Number(document.getElementById('bf-tenant')?.value))el.textContent=rentScheduleText({month,...rentSchedule(month,policy.mode,policy.day,t)},policy.day)}
 async function onBillFlatSelect(el){if(editId)return;const id=Number(el.value);if(!id)return;await populateBillTenancies();await pullWaterReading(id);await onBillTenantChange();calcTotal();}
 
 // Fills bf-rdue with the prorated amount if the tenant moved in mid-month, else full rent.
@@ -2106,7 +2130,7 @@ async function pullWaterReading(flatId){
 }
 
 
-async function onBillMonthChange(){if(editId)return;const id=Number(document.getElementById('bf-flat')?.value);await populateBillTenancies();if(id)await pullWaterReading(id);await onBillTenantChange();calcTotal();}
+async function onBillMonthChange(){if(editId)return;await updateBillRentSchedule();const id=Number(document.getElementById('bf-flat')?.value);await populateBillTenancies();if(id)await pullWaterReading(id);await onBillTenantChange();calcTotal();}
 
 // Returns true if a billing entry is a blank "pending stub" created by Add Next Month
 // (no payment recorded, nothing filled in yet — safe to edit silently)
@@ -2132,7 +2156,7 @@ async function populateBillTenancies(){
  else if(options.length===1&&!existing)el.value=String(options[0].id);
  if(existing?.tenantId!=null)el.disabled=true;
 }
-async function onBillTenantChange(){if(editId)return;const t=await g('tenants',Number(document.getElementById('bf-tenant').value));const month=document.getElementById('bf-month').value;document.getElementById('bf-rdue').value=t?rentForStay(t.rent,t,month):'';calcTotal();await showBillDuplicateWarning()}
+async function onBillTenantChange(){if(editId)return;await updateBillRentSchedule();const t=await g('tenants',Number(document.getElementById('bf-tenant').value));const month=document.getElementById('bf-month').value;document.getElementById('bf-rdue').value=t?rentForStay(t.rent,t,month):'';calcTotal();await showBillDuplicateWarning()}
 async function showBillDuplicateWarning(){
  const flatId=Number(document.getElementById('bf-flat')?.value),month=document.getElementById('bf-month')?.value,tenantId=Number(document.getElementById('bf-tenant')?.value),el=document.getElementById('bill-warn');
  if(!el||editId)return;const d=(await ga('billing')).find(b=>sameInvoice(b,{flatId,month,tenantId}));
@@ -2175,7 +2199,8 @@ async function saveBill(){
       if(delta>0&&(!validDate(paidDate)||paidDate>localDate()||!account.trim()))throw Error('Enter a valid payment date and account for utility payments');
       utilityDeltas[kind]=delta;data[kind+'CashPaid']=money(prior+delta);data[kind+'Status']=due>0&&money(prior+delta+credit)>=due?'Paid':'Pending';
     }
-    const updated=normalizeBill({...prev,...data,tenantName:tenant?.name||prev?.tenantName||'',account:delta>0?account:prev?.account||account,paidDate:delta>0?paidDate:prev?.paidDate||'',dueDate:dueDateFor(prev||data,day),createdAt:prev?.createdAt||new Date().toISOString()},day);
+    const policy=await rentPolicy(a),schedule=prev?{rentCollectionMode:invoiceRentMode(prev),dueDate:dueDateFor(prev,policy.day)}:rentSchedule(month,policy.mode,policy.day,freshT);
+    const updated=normalizeBill({...prev,...data,...schedule,tenantName:tenant?.name||prev?.tenantName||'',account:delta>0?account:prev?.account||account,paidDate:delta>0?paidDate:prev?.paidDate||'',createdAt:prev?.createdAt||new Date().toISOString()},day);
     let id;if(prev){id=prev.id;await a.put('billing',{...updated,id})}else id=await a.add('billing',updated);
     if(delta>0)await a.add('payments',{billId:id,flatId,tenantId,month,kind:'rent',amount:delta,account,date:paidDate,createdAt:new Date().toISOString()});
     for(const kind of ['water','elec'])if(utilityDeltas[kind]>0)await a.add('payments',{billId:id,flatId,tenantId,month,kind,amount:utilityDeltas[kind],account,date:paidDate,createdAt:new Date().toISOString()});
@@ -2209,12 +2234,12 @@ async function doMarkPaid(){
   const flatOpts=occ.map(f=>`<option value="${f.id}">${esc(f.block)} — ${esc(f.flatNo)}</option>`).join('');
   const bills=await ga('billing');
   const months=[...new Set(bills.map(b=>b.month))].sort().reverse().slice(0,24);
-  const mk=monthKey();
+  const policy=await rentPolicy(),mk=rentMonthOffset(localDate().slice(0,7),policy.mode==='postpaid'?-1:0);
   openModal('✅ Mark as Paid',`
     ${activeBuilding!=='All'?`<div style="background:var(--blue-lt);border-radius:9px;padding:8px 12px;font-size:12px;font-weight:700;color:var(--blue);margin-bottom:12px">🏗 Filtered to: ${esc(activeBuilding)}</div>`:''}
     <div class="fg"><label class="fl">Flat *</label>
       <select class="fc" id="mp-flat"><option value="">Select flat…</option>${flatOpts}</select></div>
-    <div class="fg"><label class="fl">Month *</label>
+    <div class="fg"><label class="fl">Rental month (not payment month) *</label>
       <input class="fc" id="mp-month" type="month" value="${mk}"></div>
     <div class="fg"><label class="fl">Account</label>
       <select class="fc" id="mp-acct">${accts.map(a=>`<option>${esc(a.trim())}</option>`).join('')}</select></div>
@@ -2229,7 +2254,7 @@ async function runMarkPaid(){
  const flatId=Number(document.getElementById('mp-flat').value),month=document.getElementById('mp-month').value,acct=document.getElementById('mp-acct').value;
  const list=(await ga('billing')).filter(b=>b.flatId===flatId&&b.month===month&&rentBalance(b)>0);
  if(list.length!==1)throw new Error(list.length?'More than one outstanding invoice; use the individual billing cards':'No outstanding invoice found; create or select invoice first');
- await settleRent(list[0].id,acct,localDate());toast('✅ Rent settled');closeModal();renderBilling();renderDash();
+ const b=list[0],policy=await rentPolicy();if(!confirm('Record payment for '+rentPeriodLabel(b.month)+' rental period? '+rentScheduleText(b,policy.day)+' · ₹'+rentBalance(b).toLocaleString('en-IN')))return;await settleRent(b.id,acct,localDate());toast('✅ Rent settled');closeModal();renderBilling();renderDash();
  });
 }
 
@@ -2252,7 +2277,7 @@ async function doAddNextMonth(){
     <div style="font-size:13px;color:var(--gray-600);margin-bottom:14px">
       Creates a <b>Pending</b> billing entry for every occupied flat that doesn't yet have one for the selected month.
     </div>
-    <div class="fg"><label class="fl">Select Month *</label>
+    <div class="fg"><label class="fl">Select rental month *</label>
       <input class="fc" id="anm-month" type="month" value="${nxtKey}" oninput="previewAddMonth()">
     </div>
     <div id="anm-preview" style="margin-bottom:12px"></div>
@@ -2270,21 +2295,21 @@ async function billingCandidates(month,scope=true){
 }
 async function previewAddMonth(){
  const month=document.getElementById('anm-month')?.value,el=document.getElementById('anm-preview');if(!el||!validMonth(month))return;
- const candidates=await billingCandidates(month);
- el.innerHTML=`<div style="color:var(--blue);font-weight:700">${candidates.length} tenancy invoice(s) will be generated for ${esc(month)}.</div>${candidates.map(({flat,tenant,rentDue})=>`<div style="padding:5px">${esc(flat.block)} — ${esc(flat.flatNo)} · ${esc(tenant.name)} · ₹${rentDue.toLocaleString('en-IN')}</div>`).join('')}<div style="font-size:12px;color:var(--gray-500)">Existing and unassigned legacy invoices are never overwritten.</div>`;
+ const candidates=await billingCandidates(month),policy=await rentPolicy();
+ el.innerHTML=`<div style="color:var(--blue);font-weight:700">${candidates.length} tenancy invoice(s) will be generated for ${esc(month)}.</div>${candidates.map(({flat,tenant,rentDue})=>`<div style="padding:5px">${esc(flat.block)} — ${esc(flat.flatNo)} · ${esc(tenant.name)} · ₹${rentDue.toLocaleString('en-IN')} · ${esc(rentScheduleText({month,...rentSchedule(month,policy.mode,policy.day,tenant)},policy.day))}</div>`).join('')}<div style="font-size:12px;color:var(--gray-500)">Existing and unassigned legacy invoices are never overwritten.</div>`;
 }
 async function generateMonth(month,scope=true){
  if(!validMonth(month))throw new Error('Invalid rental month');const candidates=await billingCandidates(month,scope),day=await getSetting('rentDueDay','1');
  return atomic(['billing','auditLog','flats','tenants'],async a=>{
- const existing=await a.all('billing');let count=0;
+ const existing=await a.all('billing'),policy=await rentPolicy(a);let count=0;
  for(const {flat,tenant,rentDue} of candidates){
   const fresh=await a.get('tenants',tenant.id),freshFlat=await a.get('flats',flat.id);if(!fresh||!freshFlat||JSON.stringify(fresh)!==JSON.stringify(tenant)||JSON.stringify(freshFlat)!==JSON.stringify(flat))continue;
   if(existing.some(b=>b.flatId===flat.id&&b.month===month&&(b.tenantId===tenant.id||b.tenantId==null)))continue;
-  const d=normalizeBill({flatId:flat.id,tenantId:tenant.id,tenantName:tenant.name,month,dueDate:dueDateFor({month},day),rentDue,rentPaid:0,waterUnits:0,waterRate:0.1,waterAmount:0,waterStatus:'Pending',elecUnits:0,elecAmount:0,elecStatus:'Pending',account:'',paidDate:'',notes:'',createdAt:new Date().toISOString()},day);
+  const d=normalizeBill({flatId:flat.id,tenantId:tenant.id,tenantName:tenant.name,month,...rentSchedule(month,policy.mode,policy.day,tenant),rentDue,rentPaid:0,waterUnits:0,waterRate:0.1,waterAmount:0,waterStatus:'Pending',elecUnits:0,elecAmount:0,elecStatus:'Pending',account:'',paidDate:'',notes:'',createdAt:new Date().toISOString()},day);
   const id=await a.add('billing',d);existing.push({...d,id});await a.add('auditLog',{ts:new Date().toISOString(),action:'create',entity:'billing',entityId:id,details:{after:d}});count++;
  }return count});
 }
-async function runAddMonth(){return guarded(async()=>{const month=document.getElementById('anm-month')?.value;const n=await generateMonth(month);toast('✅ '+n+' tenancy invoices created');closeModal();const [y,m]=month.split('-').map(Number);cYear=y;cMonth=m-1;billFilter='All';renderBilling();renderDash()})}
+async function runAddMonth(){return guarded(async()=>{const month=document.getElementById('anm-month')?.value;const n=await generateMonth(month);toast('✅ '+n+' tenancy invoices created');closeModal();const [y,m]=month.split('-').map(Number);cYear=y;cMonth=m-1;billView='rent';billFilter='All';renderBilling();renderDash()})}
 
 async function doOverdueWA(){
   const allBills=await ga('billing');
@@ -2307,7 +2332,7 @@ async function doOverdueWA(){
     if(!ten?.phone){noPh.push(`${fl?.block}-${fl?.flatNo||'?'}`);continue}
     const ph=cleanPhone(ten.phone,cc);
     const amtDue=rentBalance(b);
-    const msg=`Dear ${ten.name},\n\nThis is a payment reminder from ${society}.\n────────────────────\nFlat    : *${fl?fl.block+' — '+fl.flatNo:''}*\nMonth  : *${esc(b.month)}*\nStatus : *${esc(b.rentStatus)}*\nDue    : *₹${amtDue.toLocaleString('en-IN')}*\n────────────────────\nPlease pay at the earliest.\n\nThank you,\n${society}`;
+    const msg=`Dear ${ten.name},\n\nThis is a payment reminder from ${society}.\n────────────────────\nFlat    : *${fl?fl.block+' — '+fl.flatNo:''}*\nRent period : *${rentPeriodLabel(b.month)}*\nDue date : *${dueDateFor(b,overdueDay)}*\nStatus : *${statusFor(b,overdueDay)}*\nDue    : *₹${amtDue.toLocaleString('en-IN')}*\n────────────────────\nPlease pay at the earliest.\n\nThank you,\n${society}`;
     queue.push({name:ten.name,flat:fl?fl.block+' — '+fl.flatNo:'',phone:ten.phone,month:b.month,status:b.rentStatus,url:`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`});
   }
   openWAQueue(queue,noPh,'💬 Overdue Rent Alerts');
@@ -2645,7 +2670,7 @@ async function openSettings(){
   const lateFeeType=await getSetting('lateFeeType','flat');
   const lateFeeAmt=await getSetting('lateFeeAmt','0');
   const lateGraceDays=await getSetting('lateGraceDays','5');
-  const rentDueDay=await getSetting('rentDueDay','1');
+  const policy=await rentPolicy(),rentDueDay=policy.day;
 
   openModal('⚙️ Settings',`
     <div class="setting-item">
@@ -2669,11 +2694,13 @@ async function openSettings(){
       <label class="setting-label">🏦 Payment Accounts (comma-separated)</label>
       <textarea class="fc" id="s-accounts" style="min-height:80px">${esc(accounts)}</textarea>
     </div>
-    <div style="padding:8px 0 4px;font-size:12px;font-weight:800;color:var(--red);text-transform:uppercase;letter-spacing:.5px;margin-top:8px">— Late Fee —</div>
+    <div class="setting-item"><label class="setting-label" for="s-rent-mode">Rent collection schedule</label>
+      <select class="fc" id="s-rent-mode" onchange="updateRentSettingsExample()"><option value="postpaid" ${policy.mode==='postpaid'?'selected':''}>Postpaid — following month</option><option value="prepaid" ${policy.mode==='prepaid'?'selected':''}>Prepaid — same month</option></select>
+      <p class="ws-muted" id="s-rent-example"></p><p class="ws-muted">Applies to newly created invoices only. Existing invoice due dates, payments and credits remain unchanged.</p></div>
+    <div style="padding:8px 0 4px;font-size:12px;font-weight:800;color:var(--red);text-transform:uppercase;letter-spacing:.5px;margin-top:8px">Rent due date &amp; late fees</div>
     <div class="frow">
-      <div class="fg"><label class="fl">Rent Due Day (of following month)</label>
-        <input class="fc" id="s-dueday" type="number" min="1" max="28" value="${rentDueDay}" placeholder="1">
-        <div style="font-size:11px;color:var(--gray-500);margin-top:3px">Rent is postpaid — e.g. June's rent is due on this day in July</div></div>
+      <div class="fg"><label class="fl">Rent due day (1–28)</label>
+        <input class="fc" id="s-dueday" type="number" min="1" max="28" value="${rentDueDay}" placeholder="1" oninput="updateRentSettingsExample()"></div>
       <div class="fg"><label class="fl">Grace Period (days)</label>
         <input class="fc" id="s-grace" type="number" min="0" value="${lateGraceDays}" placeholder="5"></div>
     </div>
@@ -2701,21 +2728,15 @@ async function openSettings(){
       <button class="btn btn-ghost btn-full" onclick="viewAuditLog()" style="font-size:12px">📋 Audit Log</button>
     </div>
     <div style="font-size:11px;color:var(--gray-400);text-align:center;margin-top:6px">Repair recalculates totals on all billing records · Audit log shows all changes</div>
-  `);
+  `);updateRentSettingsExample();
 }
 
-async function saveSettings(){
-  await setSetting('society',document.getElementById('s-society').value.trim());
-  await setSetting('countryCode',document.getElementById('s-cc').value.trim());
-  await setSetting('expiryDays',document.getElementById('s-exp').value.trim());
-  await setSetting('blocks',document.getElementById('s-blocks').value.trim());
-  await setSetting('accounts',document.getElementById('s-accounts').value.trim());
-  await setSetting('rentDueDay',document.getElementById('s-dueday').value.trim()||'1');
-  await setSetting('lateGraceDays',document.getElementById('s-grace').value.trim()||'5');
-  await setSetting('lateFeeType',document.getElementById('s-lftype').value);
-  await setSetting('lateFeeAmt',document.getElementById('s-lfamt').value.trim()||'0');
-  toast('✅ Settings saved');closeModal();renderDash();
-}
+function updateRentSettingsExample(){const mode=document.getElementById('s-rent-mode')?.value,day=document.getElementById('s-dueday')?.value;const el=document.getElementById('s-rent-example');if(el)el.textContent='Example: January rent is due '+wsDate(rentSchedule('2027-01',mode,day).dueDate)+'.';}
+async function saveSettings(){return guarded(async()=>{
+ const fields=[['society','s-society'],['countryCode','s-cc'],['expiryDays','s-exp'],['blocks','s-blocks'],['accounts','s-accounts'],['rentCollectionMode','s-rent-mode'],['rentDueDay','s-dueday'],['lateGraceDays','s-grace'],['lateFeeType','s-lftype'],['lateFeeAmt','s-lfamt']];
+ await saveRentPolicySettings(fields.map(([k,id])=>[k,document.getElementById(id).value.trim()]));
+ toast('Settings saved');closeModal();renderDash();refresh();
+})}
 
 
 async function runDataRepair(){
@@ -2754,6 +2775,7 @@ const SETTING_KEYS=[
   {key:'blocks',       label:'Blocks / Buildings',      default:'Block A,Block B,Block C'},
   {key:'accounts',     label:'Payment Accounts',        default:'Cash,UPI,Bank,Cheque'},
   {key:'waterRate',    label:'Water Rate (₹/unit)',     default:'0.10'},
+  {key:'rentCollectionMode',label:'Rent Collection Schedule',default:'postpaid'},
   {key:'rentDueDay',   label:'Rent Due Day',            default:'1'},
   {key:'lateGraceDays',label:'Late Fee Grace Days',     default:'5'},
   {key:'lateFeeType',  label:'Late Fee Type',           default:'flat'},
@@ -2781,13 +2803,8 @@ async function importSettings(input){
     if(!data._version||!data._version.startsWith('TMS-Settings')){
       toast('❌ Not a valid TMS settings file');return;
     }
-    let imported=0;
-    for(const s of SETTING_KEYS){
-      if(data[s.key]!==undefined){
-        await setSetting(s.key,String(data[s.key]));
-        imported++;
-      }
-    }
+    const entries=SETTING_KEYS.filter(s=>data[s.key]!==undefined).map(s=>[s.key,String(data[s.key])]);
+    await saveRentPolicySettings(entries);const imported=entries.length;
     toast(`✅ ${imported} settings imported`);
     closeModal();
     openSettings(); // reopen to show restored values
@@ -2802,7 +2819,7 @@ async function importSettings(input){
 // ═══════════════════════════════════════════
 async function exportExcel(){
   toast('⏳ Preparing export…');
-  const allFlats=await ga('flats');
+  const exportRentPolicy=await rentPolicy();const allFlats=await ga('flats');
   // Full backup — always exports every building's data, regardless of the
   // active building filter in the UI. (This function backs "Backup Now",
   // "Export Excel", and Drive Backup — none of those should ever silently
@@ -2838,7 +2855,7 @@ async function exportExcel(){
   }}));
   XLSX.utils.book_append_sheet(wb,ws2,'Tenant_DB');
 
-  const ws3=XLSX.utils.json_to_sheet(bills.map(b=>{const fl=allFlats.find(f=>f.id===b.flatId);const ten=billOwner(b,allTenants);return{'Month':b.month,'Block':fl?.block||'','Flat':fl?.flatNo||'','Tenant':ten?.name||b.tenantName||'','Due Date':b.dueDate||'','Rent Deposit Applied':b.rentDepositApplied||0,'Water Deposit Applied':b.waterDepositApplied||0,'Elec Deposit Applied':b.elecDepositApplied||0,'Water Cash Paid':utilityCash(b,'water'),'Elec Cash Paid':utilityCash(b,'elec'),'Rent Due':b.rentDue,'Rent Paid':b.rentPaid,'Rent Status':b.rentStatus,'Rent Settlement Method':rentDisplayStatus(b),'Water Units':b.waterUnits,'Water Rate':b.waterRate,'Water Amt':b.waterAmount,'Water Status':b.waterStatus||'Pending','Elec Units':b.elecUnits,'Elec Amt':b.elecAmount,'Elec Status':b.elecStatus||'Pending','Total Due':invoiceTotal(b),'Total':cashCollected(b),'Account':b.account||'','Date':b.paidDate||'','Notes':b.notes||''}}));
+  const ws3=XLSX.utils.json_to_sheet(bills.map(b=>{const fl=allFlats.find(f=>f.id===b.flatId);const ten=billOwner(b,allTenants);return{'Month':b.month,'Block':fl?.block||'','Flat':fl?.flatNo||'','Tenant':ten?.name||b.tenantName||'','Due Date':dueDateFor(b,exportRentPolicy.day),'Rent Collection Mode':invoiceRentMode(b),'Rent Deposit Applied':b.rentDepositApplied||0,'Water Deposit Applied':b.waterDepositApplied||0,'Elec Deposit Applied':b.elecDepositApplied||0,'Water Cash Paid':utilityCash(b,'water'),'Elec Cash Paid':utilityCash(b,'elec'),'Rent Due':b.rentDue,'Rent Paid':b.rentPaid,'Rent Status':b.rentStatus,'Rent Settlement Method':rentDisplayStatus(b),'Water Units':b.waterUnits,'Water Rate':b.waterRate,'Water Amt':b.waterAmount,'Water Status':b.waterStatus||'Pending','Elec Units':b.elecUnits,'Elec Amt':b.elecAmount,'Elec Status':b.elecStatus||'Pending','Total Due':invoiceTotal(b),'Total':cashCollected(b),'Account':b.account||'','Date':b.paidDate||'','Notes':b.notes||''}}));
   XLSX.utils.book_append_sheet(wb,ws3,'Billing');
 
   // Expenses sheet — always full, same reasoning as above
@@ -3104,7 +3121,8 @@ async function runImport(wb){return guarded(async()=>{
         createdAt:new Date().toISOString()
       };
       if(!validMonth(month)||['rentDue','rentPaid','waterAmount','elecAmount'].some(k=>!positive(importData[k]))){skipped++;errors.push('Invalid invoice month or amounts');continue}
-      Object.assign(importData,normalizeBill(importData,await getSetting('rentDueDay','1')));
+      const importDay=await getSetting('rentDueDay','1'),importMode=String(row['Rent Collection Mode']||'').toLowerCase();if(['prepaid','postpaid'].includes(importMode))importData.rentCollectionMode=importMode;else importData.rentCollectionMode=invoiceRentMode(importData);if(!validDate(importData.dueDate))importData.dueDate=dueDateFor(importData,importDay);
+      Object.assign(importData,normalizeBill(importData,importDay));
       if(existingBill){
         // Blank stub — overwrite with real import data
         importData.id=existingBill.id;
@@ -3165,7 +3183,7 @@ async function runImport(wb){return guarded(async()=>{
       const key=String(row['Key']||'').trim();
       const val=String(row['Value']??'').trim();
       if(key&&validKeys.has(key)&&val!==''){
-        await setSetting(key,val);
+        if(key==='rentCollectionMode'&&!['prepaid','postpaid'].includes(val))throw Error('Invalid rent collection mode in spreadsheet');if(key==='rentDueDay'&&(Number(val)<1||Number(val)>28||!Number.isInteger(Number(val))))throw Error('Invalid rent due day in spreadsheet');if(key==='rentDueDay'||key==='rentCollectionMode')await freezeLegacyRentDates(a,await getSetting('rentDueDay','1'));await setSetting(key,val);
         settingsCount++;
       }
     }
@@ -4412,6 +4430,7 @@ function validateBackup(p){
    if(st==='flats'&&(typeof row.block!=='string'||!['string','number'].includes(typeof row.flatNo)))throw new Error('Invalid flat record.');
    if(st==='tenants'&&typeof row.name!=='string')throw new Error('Invalid tenant record.');
    if(st==='billing'&&!validMonth(row.month))throw new Error('Invalid invoice month.');
+   if(st==='billing'&&row.rentCollectionMode!=null&&!['prepaid','postpaid'].includes(row.rentCollectionMode))throw new Error('Invalid invoice rent collection schedule.');
    if(st==='expenses'&&typeof row.month!=='string')throw new Error('Invalid expense month.');
    if(st==='documents'&&(typeof row.name!=='string'||typeof row.data!=='string'||typeof row.mimeType!=='string'))throw new Error('Invalid document record.');
   }
@@ -4671,8 +4690,7 @@ function removePin(){
 // ═══════════════════════════════════════════
 // RENT RECEIPT PDF
 // ═══════════════════════════════════════════
-// Rent is postpaid: a bill recorded/paid in calendar month X is actually
-// covering the tenant's stay in month X-1 (e.g. paid in June → rent for May).
+// Prepaid and postpaid receipts always show the rental month stored on the invoice.
 // Receipts label the service month stored on the invoice.
 
 function rentPeriodLabel(billMonth){if(!validMonth(billMonth))return 'Unknown period';const [y,m]=billMonth.split('-').map(Number);return MONTHS[m-1]+' '+y;}
@@ -6241,8 +6259,7 @@ async function showAgingReport(){
   const buckets={b30:[],b60:[],b90:[],b90p:[]};
   let total=0;
   for(const b of pending){
-    const [y,m]=b.month.split('-').map(Number);
-    // Postpaid: rent for this bill's month falls due on rentDueDay of the next month.
+    // Use actual invoice due date, irrespective of rent collection mode.
     const dueDate=new Date(dueDateFor(b,rentDueDay)+'T00:00:00');
     const days=Math.floor((today-dueDate)/86400000);
     const fl=allFlats.find(f=>f.id===b.flatId);
@@ -6409,15 +6426,15 @@ async function checkDuplicatePhone(){
 // ═══════════════════════════════════════════
 
 async function openBulkPaid(){
- const flats=filterByBuilding(await ga('flats')),tenants=await ga('tenants'),mk=monthKey(),bills=(await ga('billing')).filter(b=>b.month===mk&&flats.some(f=>f.id===b.flatId)&&rentBalance(b)>0);
+ const policy=await rentPolicy(),flats=filterByBuilding(await ga('flats')),tenants=await ga('tenants'),mk=monthKey(),bills=(await ga('billing')).filter(b=>invoiceMatchesMonth(b,mk,billView,policy.day)&&flats.some(f=>f.id===b.flatId)&&rentBalance(b)>0);
  const accts=(await getSetting('accounts','Cash,UPI / GPay')).split(',');
  if(!bills.length){toast('No outstanding rent invoices for '+monthLabel());return}
- openModal('Bulk Record Rent — '+monthLabel(),`<div class="fg">Select only invoices for payments actually received.</div><div style="display:flex;gap:8px"><button class="btn btn-sm btn-ghost" onclick="document.querySelectorAll('.bulk-cb').forEach(c=>c.checked=true)">Select All</button><button class="btn btn-sm btn-ghost" onclick="document.querySelectorAll('.bulk-cb').forEach(c=>c.checked=false)">Clear</button></div>${bills.map(b=>{const f=flats.find(f=>f.id===b.flatId);return `<label style="display:flex;gap:8px;padding:10px"><input class="bulk-cb" type="checkbox" value="${b.id}"><span style="flex:1">${esc(f.block)} — ${esc(f.flatNo)} · ${esc(invoiceTenantName(b,tenants))}</span><b>₹${rentBalance(b).toLocaleString('en-IN')}</b></label>`}).join('')}<div class="fg"><label>Account</label><select class="fc" id="bulk-acct">${accts.map(a=>`<option>${esc(a.trim())}</option>`).join('')}</select></div><div class="fg"><label>Payment date</label><input class="fc" type="date" id="bulk-date" value="${localDate()}"></div><button class="btn btn-green btn-full" onclick="runBulkPaid()">Record selected payments</button>`);
+ openModal('Bulk Record Rent — '+monthLabel()+(billView==='due'?' · Due month':' · Rental month'),`<div class="fg">Select only invoices for payments actually received.</div><div style="display:flex;gap:8px"><button class="btn btn-sm btn-ghost" onclick="document.querySelectorAll('.bulk-cb').forEach(c=>c.checked=true)">Select All</button><button class="btn btn-sm btn-ghost" onclick="document.querySelectorAll('.bulk-cb').forEach(c=>c.checked=false)">Clear</button></div>${bills.map(b=>{const f=flats.find(f=>f.id===b.flatId);return `<label style="display:flex;gap:8px;padding:10px"><input class="bulk-cb" type="checkbox" value="${b.id}"><span style="flex:1">${esc(f.block)} — ${esc(f.flatNo)} · ${esc(invoiceTenantName(b,tenants))}<br><small>${esc(rentPeriodLabel(b.month))} · ${esc(rentScheduleText(b,policy.day))}</small></span><b>₹${rentBalance(b).toLocaleString('en-IN')}</b></label>`}).join('')}<div class="fg"><label>Account</label><select class="fc" id="bulk-acct">${accts.map(a=>`<option>${esc(a.trim())}</option>`).join('')}</select></div><div class="fg"><label>Payment date</label><input class="fc" type="date" id="bulk-date" value="${localDate()}"></div><button class="btn btn-green btn-full" onclick="runBulkPaid()">Record selected payments</button>`);
 }
 async function runBulkPaid(){
  return guarded(async()=>{
   const ids=[...document.querySelectorAll('.bulk-cb:checked')].map(c=>Number(c.value)),date=document.getElementById('bulk-date').value,account=document.getElementById('bulk-acct').value;
-  if(!ids.length||!validDate(date)||!account)throw new Error('Select invoices, date and account');
+  if(!ids.length||!validDate(date)||date>localDate()||!account)throw new Error('Select invoices, valid payment date and account');
   const day=await getSetting('rentDueDay','1');
   await atomic(['billing','payments','auditLog'],async a=>{for(const id of new Set(ids)){const b=await a.get('billing',id);if(!b||rentBalance(b)<=0)continue;const amount=rentBalance(b);await a.put('billing',normalizeBill({...b,rentPaid:money(money(b.rentPaid)+amount),paidDate:date,account},day));await a.add('payments',{billId:id,flatId:b.flatId,tenantId:b.tenantId,month:b.month,kind:'rent',amount,account,date,createdAt:new Date().toISOString()});await a.add('auditLog',{ts:new Date().toISOString(),action:'payment',entity:'billing',entityId:id,details:{amount,account,date}})}});
   toast('✅ Selected outstanding rent recorded');closeModal();renderBilling();renderDash();
@@ -6805,14 +6822,15 @@ function wsOpenFlats(filter){
  document.getElementById('flat-srch').value='';
  gotoTab('flats');
 }
-function wsSetMonth(m,filter='All',search=''){
- if(!validMonth(m))return;
+function wsSetMonth(m,filter='All',search='',keepView=false){
+ if(!validMonth(m))return;if(!keepView)billView='rent';
  cYear=Number(m.slice(0,4));cMonth=Number(m.slice(5))-1;
  billFilter=filter;document.getElementById('bill-srch').value=search;
  document.querySelectorAll('#bill-chips .chip').forEach(c=>c.classList.toggle('active',c.getAttribute('onclick')?.includes("'"+filter+"'")));
  if(tab==='billing')renderBilling();else gotoTab('billing');
 }
-function wsCurrentBilling(){wsSetMonth(localDate().slice(0,7))}
+function wsCurrentBilling(){wsSetMonth(localDate().slice(0,7),'All','',true)}
+function wsDueBilling(){billView='due';wsSetMonth(localDate().slice(0,7),'All','',true)}
 let wsDashRun=0;
 async function renderDash(){
  const run=++wsDashRun,scope=activeBuilding,mk=localDate().slice(0,7),today=localDate();
@@ -6829,7 +6847,7 @@ async function renderDash(){
  document.getElementById('pm-owner-title').textContent=society;document.getElementById('hdr-sub').textContent=label+' · '+society;
  document.getElementById('dash-content').innerHTML=`
  <div class="f3-intro"><div><h2>Overview</h2><p>${esc(wsPeriod(mk))} · ${esc(society)}</p></div><button class="btn btn-outline" onclick="openBuildingPicker()">${esc(label)} ▾</button></div>
- <section class="f3-hero"><div class="f3-hero-row"><div><p>Rent received · current rental period</p><div class="f3-hero-number">${wsMoney(t.rentCash)}</div><small>${wsMoney(t.invoiced)} invoiced</small></div><button class="btn" onclick="wsCurrentBilling()">Billing →</button></div>
+ <section class="f3-hero"><div class="f3-hero-row"><div><p>Rent received · current rental period</p><div class="f3-hero-number">${wsMoney(t.rentCash)}</div><small>${wsMoney(t.invoiced)} invoiced</small></div><button class="btn" onclick="wsSetMonth(localDate().slice(0,7))">Billing →</button></div>
  <div class="f3-progress" role="progressbar" aria-label="Rent settled by cash and deposit" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(cashpct+creditpct)}"><div class="cash" style="width:${cashpct}%"></div><div class="credit" style="width:${creditpct}%"></div></div>
  <div class="f3-hero-row"><small>Cash ${Math.round(cashpct)}% · deposit credit ${wsMoney(t.depositCredit)}</small><small>${wsMoney(t.outstanding)} outstanding</small></div></section>
  <div class="f3-kpis">
@@ -6842,7 +6860,7 @@ async function renderDash(){
  </div>
  ${notices.length?`<section class="f3-panel" style="margin-bottom:14px"><div class="f3-panel-head"><div><h3>🔔 Tenants on notice · ${notices.length}</h3><p>Expected move-out dates and countdowns</p></div><button class="btn btn-sm btn-outline" onclick="openNoticeList()">View all</button></div>${notices.slice(0,5).map(t=>{const n=noticeInfo(t);return `<button class="ws-row" onclick="openNotice(${t.id})"><span><strong>${esc(t.name)} · ${esc(wsFlat(flatMap.get(t.flatId)))}</strong><small>Notice: ${n.start} · Expected: ${n.end}</small></span><b style="color:${n.left<=0?'var(--red)':n.left<=7?'var(--amber)':'var(--teal)'}">${esc(n.label)} ›</b></button>`}).join('')}</section>`:''}
  <section class="f3-panel" style="margin-bottom:14px"><div class="f3-panel-head"><div><h3>Upcoming move-ins · ${reserved.length}</h3><p>Reservations and token advances</p></div><button class="btn btn-sm btn-outline" onclick="openBookings()">Bookings ›</button></div>${reserved.slice(0,5).map(b=>`<button class="ws-row" onclick="viewBooking(${b.id})"><span><strong>${esc(b.name)} · ${esc(wsFlat(flatMap.get(b.flatId)))}</strong><small>${esc(b.moveIn)} · ${esc(bkStatus(b,tenants))}</small></span><b>${wsMoney(b.token)} ›</b></button>`).join('')||'<p class="ws-muted">No upcoming bookings.</p>'}</section>
- <div class="f3-actions">${wsActionButton('₹','Record rent','wsCurrentBilling()')}${wsActionButton('＋','Add tenant','openTenantForm()')}${wsActionButton('↗','Move-out','openMoveOutWizard()')}${wsActionButton('▤','Finance','gotoTab("finance")')}${wsActionButton('⇩','Backup','openBackupSettings()')}</div>
+ <div class="f3-actions">${wsActionButton('₹','Record rent','wsDueBilling()')}${wsActionButton('＋','Add tenant','openTenantForm()')}${wsActionButton('↗','Move-out','openMoveOutWizard()')}${wsActionButton('▤','Finance','gotoTab("finance")')}${wsActionButton('⇩','Backup','openBackupSettings()')}</div>
  <div class="f3-layout">${f3Chart(v.bills,v.expenses,mk)}
  <section class="f3-panel"><div class="f3-panel-head"><div><h3>Needs attention</h3><p>Overdue rent and upcoming renewals</p></div></div>
  ${arrears.slice(0,4).map(b=>`<button class="ws-row" onclick="wsOpenRent(${b.id})"><span><strong>${esc(wsFlat(flatMap.get(b.flatId)))}</strong><small>${esc(wsPeriod(b.month))} · Rent overdue</small></span><b>${wsMoney(rentBalance(b))} ›</b></button>`).join('')}
@@ -6850,7 +6868,7 @@ async function renderDash(){
  ${!arrears.length&&!renewals.length?'<p>No overdue rent or upcoming renewals in this view.</p>':''}
  <button class="btn btn-ghost" onclick="openFinanceIntegrity()">Check financial integrity</button></section></div>
  ${v.flats.length?'':'<div class="f3-panel"><h3>No flats yet</h3><p>Add a flat or restore your existing JSON backup.</p><button class="btn btn-primary" onclick="openFlatForm()">Add flat</button> <button class="btn btn-outline" onclick="openFullRestore()">Restore backup</button></div>'}
- <div class="f3-foot">Property Manager 5.0 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
+ <div class="f3-foot">Property Manager 5.1 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
 }
 function openNoticeList(){gotoTab('tenants');document.getElementById('ten-status').value='notice';renderTenants()}
 function wsRenewDays(value){const days=Number(value);return Number.isInteger(days)&&days>=0&&days<=3650?days:60}
@@ -7565,8 +7583,8 @@ async function a4Report(kind){
   info='Recorded payment modes, FY '+fy.label+' to '+end+'. Includes transfers and opening adjustments; not a statutory cash-flow statement or verified bank balance. *Opening and closing include recorded opening vouchers.';
  }else if(kind==='aging'){
   title='Tenant receivables ageing';headers=['Tenant','Invoice','Rent balance','Utilities balance','Days overdue','Ageing bucket'];const today=localDate();
-  rows=records.billing.filter(b=>a4Scope==='all'||a4Property(st,records.flats.find(f=>f.id===b.flatId)?.block)===a4Scope).filter(b=>rentBalance(b)+utilityBalance(b,'water')+utilityBalance(b,'elec')>0).map(b=>{const days=Math.max(0,Math.floor((Date.parse(today)-Date.parse(dueDateFor(b,1)))/86400000))||0;return [invoiceTenantName(b,records.tenants),b.month,wsMoney(rentBalance(b)),wsMoney(utilityBalance(b,'water')+utilityBalance(b,'elec')),String(days),days===0?'Current':days<=30?'1–30':days<=60?'31–60':days<=90?'61–90':'90+']});
-  info='Current operational invoice balances (not historical as-of), excluding separate settlement recovery charges. Past due days use invoice due date, with day 1 fallback.';
+  rows=records.billing.filter(b=>a4Scope==='all'||a4Property(st,records.flats.find(f=>f.id===b.flatId)?.block)===a4Scope).filter(b=>rentBalance(b)+utilityBalance(b,'water')+utilityBalance(b,'elec')>0).map(b=>{const days=Math.max(0,Math.floor((Date.parse(today)-Date.parse(dueDateFor(b,records.settings.find(x=>x.key==='rentDueDay')?.value||1)))/86400000))||0;return [invoiceTenantName(b,records.tenants),b.month,wsMoney(rentBalance(b)),wsMoney(utilityBalance(b,'water')+utilityBalance(b,'elec')),String(days),days===0?'Current':days<=30?'1–30':days<=60?'31–60':days<=90?'61–90':'90+']});
+  info='Current operational invoice balances (not historical as-of), excluding separate settlement recovery charges. Past due days use invoice due date, with legacy configured due-day fallback.';
  }else if(kind==='tenant'){
   title='Tenant & deposit ledger';headers=['Tenant','Property','Receivable','Deposit liability','Refund payable','Receipt clearing'];
   const tids=[...new Set(st.journal.filter(inScope).map(v=>v.tenant).filter(x=>x!==null))];
