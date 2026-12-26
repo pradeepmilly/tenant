@@ -1,5 +1,5 @@
-/* Property Manager 5.4.0 — application shell only. Tenant data is not cached here. */
-const PREFIX='property-manager:'+self.registration.scope+':', CACHE=PREFIX+'5.4.0';
+/* Property Manager 5.5.0 — application shell only. Tenant data is not cached here. */
+const PREFIX='property-manager:'+self.registration.scope+':', CACHE=PREFIX+'5.5.0';
 const FILES=['index.html','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/maskable-512.png','icons/apple-touch-icon.png'];
 const ROOT=new URL('./',self.registration.scope).href;
 const URLS=FILES.map(f=>new URL(f,ROOT).href);
