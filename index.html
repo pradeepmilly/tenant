@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Property Manager">
-<title>Property Manager 5.5</title>
+<title>Property Manager 5.6</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/apple-touch-icon.png"><link rel="icon" href="./icons/icon-192.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -740,7 +740,7 @@ const XLSX=(()=>{
 })();
 
 // Application shell: install, offline cache, safe update / storage and first-run setup.
-const PM_VERSION='5.5.0';
+const PM_VERSION='5.6.0';
 let pmInstallPrompt=null,pmRegistration=null,pmReloadForUpdate=false,pmBootReady=false;
 const pmInstalled=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone);
 function pmCanServiceWorker(){return 'serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:'}
@@ -1826,6 +1826,7 @@ async function renderBilling(){
   ${b&&remaining>0&&ten&&!ten.movedOut?`<button class="btn btn-sm btn-outline" onclick="openRentDeposit(${b.id})">🔐 Adjust from deposit</button>`: ''}
   ${b?`<button class="btn btn-sm btn-outline" onclick="editBill(${b.id})">✏️ Edit</button><button class="btn btn-sm btn-ghost" onclick="viewPaymentHistory(${b.id})">💳 Payments & credits</button>`:''}
   ${b&&water>0?`<button class="btn btn-sm btn-teal" onclick="quickPayUtil(${b.id},'water')">💧 Pay water</button>`:''}${b&&elec>0?`<button class="btn btn-sm btn-amber" onclick="quickPayUtil(${b.id},'elec')">⚡ Pay elec</button>`:''}
+  ${b&&money(b.rentPaid)>0?`<button class="btn btn-sm btn-outline" onclick="openRentCashCorrection(${b.id})">Cash → deposit</button>`:''}
   <button class="btn btn-sm btn-ghost" onclick="viewFlatLedger(${f.id})">📒 Flat ledger</button>
   ${b&&cashCollected(b)>0?`<button class="btn btn-sm btn-ghost" onclick="generateReceipt(${b.id},${f.id})">🧾 Receipt</button>`:''}
   ${b&&ten?.phone&&cashCollected(b)>0?`<button class="btn btn-sm btn-ghost" onclick="sendReceiptWA(${b.id},${f.id})">📲 WA Receipt</button>`:''}
@@ -5245,7 +5246,7 @@ async function _showMoveOutReportAsync(m){
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px">
       <button class="btn btn-primary" onclick="printMoveOutReport()">🖨️ Print</button>
       <button class="btn btn-teal" onclick="saveMoveOutPDF()">📄 Save / Share PDF</button>
-      ${Number.isSafeInteger(m.id)?`<button class="btn btn-outline btn-full" style="grid-column:1/-1" onclick="openHistoricalRentCorrection(${m.id})">✏️ Edit rent adjustment</button><button class="btn btn-ghost btn-full" style="grid-column:1/-1" onclick="openDepositAccount(${m.id})">View deposit account</button>`:''}
+      ${Number.isSafeInteger(m.id)?`<button class="btn btn-outline btn-full" style="grid-column:1/-1" onclick="openHistoricalRentCorrection(${m.id})">✏️ Edit rent adjustment</button><button class="btn btn-outline btn-full" style="grid-column:1/-1" onclick="openSettlementCashCorrections(${m.id})">Convert recorded cash to deposit</button><button class="btn btn-ghost btn-full" style="grid-column:1/-1" onclick="openDepositAccount(${m.id})">View deposit account</button>`:''}
       ${m.tenantPhone?`<button class="btn btn-green btn-full" style="grid-column:1/-1" onclick="sendSavedMoveout(${Number(m.id)},'wa')">📲 Send WA summary</button>`:''}
     </div>
     <div style="font-size:11px;color:var(--gray-500);text-align:center;margin-top:8px">On iPhone, use Save / Share PDF, then choose Save to Files or Print.</div>
@@ -5591,6 +5592,112 @@ async function commitHistoricalRentCorrection(id,fingerprint,mode,amounts,reason
   return after;
  });
 }
+// Cash-to-deposit reclassification: only when the recorded rent cash was never received.
+// Full rent cash amount, including any legacy aggregate. No new rent charge or cash transfer.
+function rentCashCorrectionPlan(data,id){
+ const b=data.billing.find(x=>x.id===id),flat=b&&data.flats.find(x=>x.id===b.flatId);
+ if(!b||!flat||!validMonth(b.month))throw Error('Invoice not found or invalid.');
+ if(b.tenantId==null&&!String(b.tenantName||'').trim())throw Error('Verify the original tenant identity before correcting rent cash.');
+ const amount=money(b.rentPaid),credit=money(b.rentDepositApplied);
+ if(amount<=0)throw Error('There is no recorded rent cash to convert.');
+ if(amount+credit>money(b.rentDue))throw Error('Recorded rent cash and deposit exceed rent due. Reconcile this invoice first.');
+ const ps=data.payments.filter(p=>p.billId===id&&!p.reversedAt&&(p.kind||'rent')==='rent');
+ if(ps.some(p=>!positive(p.amount)||money(p.amount)<=0||(p.flatId!=null&&p.flatId!==b.flatId)||(p.tenantId!=null&&p.tenantId!==b.tenantId)||(p.month&&p.month!==b.month)))throw Error('A rent payment link is inconsistent. Reconcile before converting.');
+ const itemized=money(ps.reduce((s,p)=>s+money(p.amount),0));if(itemized>amount)throw Error('Itemized payments exceed recorded rent cash.');
+ const utility=money(utilityCash(b,'water')+utilityCash(b,'elec'));
+ const owner=billOwner(b,data.tenants),matches=[];
+ for(const m of data.moveouts.filter(m=>m.flatId===b.flatId||wsNorm(m.block)===wsNorm(flat.block)&&String(m.flatNo).trim()===String(flat.flatNo).trim())){
+  // A potentially related but invalid settlement is not silently ignored.
+  if((b.tenantId!=null&&m.tenantId===b.tenantId)||wsNorm(m.tenantName)===wsNorm(b.tenantName||owner?.name)){
+   if(validDate(m.moveInDate)&&validDate(m.moveOutDate)){
+    const raw=b.month,rental=invoiceRentalMonth(b),start=m.moveInDate.slice(0,7),end=m.moveOutDate.slice(0,7);
+    if((raw<start||raw>end)&&(rental<start||rental>end))continue;
+   }
+   const ctx=historicalSettlementContext(m,data.flats,data.tenants,data.billing,data.moveouts);
+   if(ctx.eligible.some(x=>x.id===id))matches.push(ctx);
+   else if(!owner||owner.movedOut)throw Error('This invoice cannot be uniquely linked to the historical settlement.');
+  }
+ }
+ if(matches.length>1)throw Error('More than one settlement could own this invoice; resolve the tenancy first.');
+ const otherLinks=data.moveouts.filter(m=>!matches.length||m.id!==matches[0].m.id).flatMap(settlementRentCredits).filter(a=>a.billId===id);
+ if(otherLinks.length)throw Error('This invoice already has a credit linked to another settlement.');
+ let historical=null,active=null;
+ if(matches.length){
+  const ctx=matches[0];
+  if(owner&&!owner.movedOut)throw Error('Active tenancy conflicts with the historical settlement.');
+  if(ctx.eligible.filter(x=>invoiceRentalMonth(x)===invoiceRentalMonth(b)).length!==1)throw Error('Duplicate rental-period invoices; reconcile first.');
+  const consistent=ctx.refund===money(ctx.deposit-ctx.deductions),itemizedTotal=money(ctx.reportedRent+money(ctx.m.painting)+money(ctx.m.waterDue)+money(ctx.m.elecDue)+money(ctx.m.other));
+  if(!consistent||itemizedTotal>ctx.deductions)throw Error('Original settlement does not reconcile; review its deductions and refund first.');
+  const linkedExisting=money(settlementRentCredits(ctx.m).filter(x=>x.billId===id).reduce((s,x)=>s+money(x.amount),0));
+  // Unlinked prior invoice credits cannot be silently treated as newly linked deductions.
+  if(credit!==linkedExisting)throw Error('Existing deposit credit is not fully linked to this settlement. Reconcile it first.');
+  const existing=money(Math.min(amount,ctx.alreadyMax)),classified=money(amount-existing);
+  if(classified>ctx.classifyMax)throw Error('The original settlement does not contain enough available rent deductions. Do not change cash without reconciling the report.');
+  const st=a4State(data);if(st.active&&!ctx.tenant)throw Error('Accounting is active and this historical tenancy has no verified tenant link. Reconcile the historical tenant and settlement in accounting before converting.');
+  historical={ctx,existing,classified};
+ }else{
+  if(!owner||owner.movedOut||!occupies(owner,b.month))throw Error('No verified active tenancy or matching historical move-out report.');
+  const pos=requireDepositPosition(owner,data.tenants,data.billing);
+  if(amount>pos.remaining)throw Error('Insufficient available security deposit for the full recorded rent cash.');
+  active={owner,pos};
+ }
+ // A utility payment may share the aggregate's stored account/date. Preserve it
+ // when any utility cash remains; otherwise clear stale cash metadata.
+ const signature=JSON.stringify({b,flat,ps,historical:historical?historical.ctx.fingerprint:null,active:active?[active.owner,active.pos.credits,active.pos.remaining]:null,accounting:data.settings.find(x=>x.key===A4_KEY)?.value?.active||false});
+ return {b,flat,amount,credit,ps,itemized,legacy:money(amount-itemized),utility,historical,active,signature};
+}
+async function rentCashCorrectionSnapshot(){return new Promise((ok,no)=>{const tx=db.transaction([...A4_STORES,'settings'],'readonly'),data={};tx.oncomplete=()=>ok(data);tx.onabort=()=>no(tx.error||Error('Could not read the database.'));for(const st of [...A4_STORES,'settings']){const r=tx.objectStore(st).getAll();r.onsuccess=()=>data[st]=r.result}})}
+async function commitRentCashCorrection(id,expected,input){
+ const reason=String(input.reason||'').trim(),date=input.date;
+ if(!reason||!input.confirmed)throw Error('Confirm the correction and enter a reason.');
+ return atomic(['billing','payments','moveouts','tenants','flats','auditLog','settings'],async a=>{
+  const data=await a4Read(a),p=rentCashCorrectionPlan(data,id);
+  if(p.signature!==expected)throw Error('Invoice, cash payments or settlement changed. Reopen the correction.');
+  if(p.active&&(!validDate(date)||date>localDate()||(validDate(p.active.owner.moveIn)&&date<p.active.owner.moveIn)))throw Error('Enter the actual agreed deposit adjustment date.');
+  const now=new Date().toISOString(),day=(await rentPolicy(a)).day,b=p.b;
+  const next=normalizeBill({...b,rentPaid:0,rentDepositApplied:money(p.credit+p.amount),...(!p.utility?{account:'',paidDate:''}:{}),updatedAt:now},day);
+  if(p.active){
+   next.tenantId=p.active.owner.id;next.tenantName=p.active.owner.name;
+   next.noticeDepositCredits=[...(b.noticeDepositCredits||[]),{amount:p.amount,date,createdAt:now,reason,source:'cash classification correction'}];
+  }
+  if(p.historical){
+   const {ctx,existing,classified}=p.historical,m=ctx.m,entries=[];
+   if(ctx.tenant&&b.tenantId==null){next.tenantId=ctx.tenant.id;next.tenantName=ctx.tenant.name}
+   const add=(mode,amount,label)=>{if(amount>0){const allocation={billId:id,month:b.month,rentalMonth:invoiceRentalMonth(b),kind:'rent',amount,correctedAt:now};entries.push({mode,label,amount,allocation})}};
+   add('existing',existing,'Reclassified mistaken cash as previously deducted rent');
+   add('classify',classified,'Reclassified mistaken cash as existing unitemized rent deduction');
+   const updated={...m,flatId:ctx.flat.id,tenantId:ctx.tenant?.id??m.tenantId??null,rentDue:money(money(m.rentDue)+classified),allocations:[...(m.allocations||[]),...entries.map(x=>x.allocation)],rentCorrections:[...(m.rentCorrections||[]),...entries.map(x=>({at:now,mode:x.mode,label:x.label,reason,amount:x.amount,previousRefund:m.refund,newRefund:m.refund,allocations:[x.allocation]}))],updatedAt:now};
+   if(classified)updated.deductionReason=[m.deductionReason,'Classified existing unitemized deduction as rent '+wsMoney(classified)].filter(Boolean).join(' · ');
+   await a.put('moveouts',updated);await a.add('auditLog',{ts:now,action:'cash to deposit correction',entity:'moveout',entityId:m.id,details:{invoiceId:id,amount:p.amount,existing,classified,reason,refundUnchanged:m.refund,deductionsUnchanged:m.deductions}});
+  }
+  for(const pay of p.ps)await a.put('payments',{...pay,reversedAt:now,reversalReason:reason,reversalType:'cash reclassified to security deposit'});
+  if(rentBalance(next)!==rentBalance(b)||money(next.rentPaid)!==0||money(next.rentDepositApplied)!==money(p.credit+p.amount)||money(cashCollected(b)-cashCollected(next))!==p.amount)throw Error('Correction would alter outstanding rent or cash unexpectedly.');
+  await a.put('billing',next);await a.add('auditLog',{ts:now,action:'rent cash reclassified as security deposit',entity:'billing',entityId:id,details:{reason,amount:p.amount,legacyCash:p.legacy,reversedPaymentIds:p.ps.map(x=>x.id),moveoutId:p.historical?.ctx.m.id??null,before:b,after:next}});
+  return {invoice:next,moveoutId:p.historical?.ctx.m.id??null,amount:p.amount};
+ });
+}
+async function openRentCashCorrection(id){try{
+ const data=await rentCashCorrectionSnapshot(),p=rentCashCorrectionPlan(data,id),b=p.b,h=p.historical,a=p.active;
+ openModal('Convert recorded cash to deposit',`<p class="ws-warning">Use only when this rent was never received in cash or bank and was agreed to be deducted from the deposit. The entire recorded rent cash amount is corrected. If any part was genuinely received, do not use this action.</p>
+ <div class="ws-review"><strong>${esc(b.tenantName||a?.owner.name||h?.ctx.m.tenantName||'Tenant')} · ${esc(wsFlat(p.flat))}</strong><dl><dt>Rental period</dt><dd>${esc(wsPeriod(invoiceRentalMonth(b)))}</dd><dt>Collection month</dt><dd>${esc(wsPeriod(invoiceCollectionMonth(b)))}</dd><dt>Recorded rent cash</dt><dd>${wsMoney(p.amount)}</dd><dt>Rent cash after</dt><dd>₹0</dd><dt>Deposit credit after</dt><dd>${wsMoney(p.credit+p.amount)}</dd><dt>Outstanding rent (unchanged)</dt><dd>${wsMoney(rentBalance(b))}</dd><dt>Payment records reversed</dt><dd>${p.ps.length}</dd>${p.legacy>0?`<dt>Legacy cash aggregate corrected</dt><dd>${wsMoney(p.legacy)}</dd>`:''}${p.utility>0?`<dt>Utility cash retained</dt><dd>${wsMoney(p.utility)}</dd><dt>Shared utility cash date/account</dt><dd>Unchanged; verify separately</dd>`:''}</dl></div>
+ ${h?`<div class="ws-review"><strong>Linked move-out · ${esc(h.ctx.m.moveOutDate)}</strong><dl><dt>Previously reported rent used</dt><dd>${wsMoney(h.existing)}</dd><dt>Existing unitemized deduction classified</dt><dd>${wsMoney(h.classified)}</dd><dt>Total deductions (unchanged)</dt><dd>${wsMoney(h.ctx.deductions)}</dd><dt>Refund / balance (unchanged)</dt><dd>${wsMoney(h.ctx.refund)}</dd></dl></div>`:`<div class="ws-review"><dl><dt>Deposit available before</dt><dd>${wsMoney(a.pos.remaining)}</dd><dt>Deposit available after</dt><dd>${wsMoney(a.pos.remaining-p.amount)}</dd></dl></div><div class="fg"><label class="fl" for="rcc-date">Agreed adjustment date</label><input class="fc" id="rcc-date" type="date" value="${localDate()}" max="${localDate()}" required></div>`}
+ <div class="fg"><label class="fl" for="rcc-reason">Correction reason *</label><textarea class="fc" id="rcc-reason" rows="2" required placeholder="Rent was agreed to be adjusted from the security deposit"></textarea></div>
+ <label class="f3-check"><input type="checkbox" id="rcc-confirm"> I confirm no actual cash or bank payment was received for this entire rent cash amount, and the deposit deduction is agreed.${h?' The original settlement already includes this deduction.':''}</label>
+ <p class="ws-error" id="rcc-error" role="alert"></p><button class="btn btn-primary btn-full" id="rcc-save">Review and convert</button><button class="btn btn-ghost btn-full" onclick="viewPaymentHistory(${id})">Back to payments</button>`);
+ document.getElementById('rcc-save').onclick=()=>{
+  const input={reason:document.getElementById('rcc-reason').value,date:document.getElementById('rcc-date')?.value,confirmed:document.getElementById('rcc-confirm').checked};
+  if(!input.confirmed||!input.reason.trim()){document.getElementById('rcc-error').textContent='Confirm the classification and provide a reason.';return}
+  showConfirm('Confirm rent correction','Convert '+wsMoney(p.amount)+' of recorded rent cash into a security deposit credit? No bank transfer or refund is made. This preserves the rent period and outstanding balance.',()=>guarded(async()=>{const r=await commitRentCashCorrection(id,p.signature,input);toast('Rent cash converted to security deposit');if(r.moveoutId!=null)await sendSavedMoveout(r.moveoutId,'view');else await viewPaymentHistory(id);renderBilling();renderDash()}),'Convert','↔');
+ };
+ }catch(e){openModal('Convert recorded cash to deposit',`<p class="ws-warning">${esc(e.message)}</p><button class="btn btn-ghost btn-full" onclick="viewPaymentHistory(${Number(id)})">Back to payments</button>`)}
+}
+async function openSettlementCashCorrections(id){try{
+ const data=await rentCashCorrectionSnapshot(),m=data.moveouts.find(x=>x.id===id);
+ const ctx=historicalSettlementContext(m,data.flats,data.tenants,data.billing,data.moveouts),rows=ctx.eligible.filter(b=>money(b.rentPaid)>0).map(b=>{try{const p=rentCashCorrectionPlan(data,b.id);return {b,p}}catch(e){return {b,error:e.message}}});
+ openModal('Correct cash classification · move-out',`<p class="ws-muted">${esc(m.tenantName)} · ${esc(m.block)} — ${esc(m.flatNo)}. Select an invoice only if the cash entry was incorrect and rent was already deducted from the deposit.</p>${rows.length?rows.map(({b,p,error})=>`<div class="card"><strong>${esc(wsPeriod(invoiceRentalMonth(b)))} rent</strong><p class="ws-muted">Collection ${esc(wsPeriod(invoiceCollectionMonth(b)))} · recorded rent cash ${wsMoney(b.rentPaid)}</p>${p?`<button class="btn btn-outline btn-full" onclick="openRentCashCorrection(${b.id})">Review conversion</button>`:`<p class="ws-muted">${esc(error)}</p>`}</div>`).join(''):'<p>No cash-recorded rent invoices match this settlement.</p>'}<button class="btn btn-ghost btn-full" onclick="sendSavedMoveout(${id},'view')">Back to settlement</button>`);
+ }catch(e){openModal('Correct cash classification',`<p class="ws-warning">${esc(e.message)}</p><button class="btn btn-ghost btn-full" onclick="sendSavedMoveout(${Number(id)},'view')">Back to settlement</button>`)}
+}
+
 async function openHistoricalRentCorrection(id){
  let ctx;
  try{ctx=await readHistoricalContext(id)}catch(e){return openModal('Edit move-out · rent adjustment',`<p class="ws-warning">${esc(e.message)}</p><button class="btn btn-ghost btn-full" onclick="sendSavedMoveout(${id},'view')">Back to settlement</button>`)}
@@ -5622,6 +5729,7 @@ async function openHistoricalRentCorrection(id){
    <p class="ws-error" id="hist-error" role="alert"></p>
    <button class="btn btn-primary btn-full" id="hist-save" disabled>Save rent adjustment</button>`:
    '<p class="ws-warning">No eligible outstanding invoices or available deposit remain. Existing credits will not be applied again. If an invoice is missing, create or verify the historical invoice first.</p>'}
+   <button class="btn btn-outline btn-full" style="margin-top:8px" onclick="openSettlementCashCorrections(${id})">Convert incorrectly recorded rent cash</button>
    <button class="btn btn-ghost btn-full" onclick="sendSavedMoveout(${id},'view')">Back to settlement</button>
   </div>`);
  if(!canEdit)return;
@@ -6489,6 +6597,7 @@ async function viewPaymentHistory(billId){
       <dt>Rent adjusted with security deposit</dt><dd>${depositAmountText(bill.rentDepositApplied)}</dd>
       <dt>Rent outstanding</dt><dd>${depositAmountText(rentBalance(bill))}</dd>
     </dl><div style="margin-top:8px">${depositRentBadge(bill)}</div></div>
+    ${money(bill.rentPaid)>0?`<button class="btn btn-outline btn-full" style="margin:10px 0" onclick="openRentCashCorrection(${billId})">Convert recorded rent cash to deposit</button>`:''}
     ${noticeCredits.length?`<div class="sh"><span class="st">Earlier deposit adjustments</span></div>${noticeCredits.map((c,i)=>`<div class="f3-ledger-row"><span><strong>${wsMoney(c.amount)} · ${esc(c.date||'')}</strong><small>${esc(c.reason||'')}${c.reversedAt?' · Reversed':owner?.movedOut?' · See settlement for current allocation':''}</small></span>${owner&&!owner.movedOut&&!c.reversedAt?`<button class="btn btn-sm btn-ghost" onclick="openActiveDepositReversal(${billId},${i})">Reverse</button>`:''}</div>`).join('')}`:''}
     ${settlements.map(m=>`<div style="margin-top:8px;padding:9px;background:var(--purple-lt);border-radius:8px"><b>Move-out on ${esc(m.moveOutDate)}</b> · ${depositAmountText(settlementRentCredits(m).filter(a=>a.billId===billId).reduce((n,a)=>n+a.amount,0))}<button class="btn btn-sm btn-ghost btn-full" onclick="sendSavedMoveout(${Number(m.id)},'view')">View settlement statement</button></div>`).join('')}
     ${money(bill.rentDepositApplied)>0&&!settlements.length&&!noticeCredits.length?'<p class="ws-muted">Existing deposit credit; linked settlement details are not available in this database.</p>':''}
@@ -6887,7 +6996,7 @@ async function renderDash(){
  ${!arrears.length&&!renewals.length?'<p>No overdue rent or upcoming renewals in this view.</p>':''}
  <button class="btn btn-ghost" onclick="openFinanceIntegrity()">Check financial integrity</button></section></div>
  ${v.flats.length?'':'<div class="f3-panel"><h3>No flats yet</h3><p>Add a flat or restore your existing JSON backup.</p><button class="btn btn-primary" onclick="openFlatForm()">Add flat</button> <button class="btn btn-outline" onclick="openFullRestore()">Restore backup</button></div>'}
- <div class="f3-foot">Property Manager 5.5 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
+ <div class="f3-foot">Property Manager 5.6 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
 }
 function openNoticeList(){gotoTab('tenants');document.getElementById('ten-status').value='notice';renderTenants()}
 function wsRenewDays(value){const days=Number(value);return Number.isInteger(days)&&days>=0&&days<=3650?days:60}
@@ -7187,7 +7296,7 @@ async function openDepositAccount(id){
  ${r.unverified?'<p class="ws-warning">Historical refund status is unknown. Confirm actual past payouts before recording anything.</p>':''}
  <div class="sh"><span class="st">Rent deposit allocations</span></div>
  ${settlementRentCredits(report).map((a,i)=>`<div class="f3-ledger-row"><span><strong>${esc(wsPeriod(a.rentalMonth||a.month)||'Invoice #'+a.billId)}</strong><small>Non-cash rent credit</small></span><strong>${wsMoney(a.amount)}</strong></div>`).join('')||'<p class="ws-muted">No linked monthly allocations.</p>'}
- <button class="btn btn-outline btn-full" onclick="openHistoricalRentCorrection(${id})">Edit rent adjustment</button>
+ <button class="btn btn-outline btn-full" onclick="openHistoricalRentCorrection(${id})">Edit rent adjustment</button><button class="btn btn-outline btn-full" onclick="openSettlementCashCorrections(${id})">Convert recorded cash to deposit</button>
  ${settlementRentCredits(m).length?`<button class="btn btn-ghost btn-full" onclick="openDepositReversal(${id})">Reverse a rent credit</button>`:''}
  <div class="sh"><span class="st">Refund payments</span></div>
  ${r.legacyPaid?'<p class="ws-muted">Old settlement marked paid; itemized dates or references are unavailable.</p>':''}
