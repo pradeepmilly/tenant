@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Property Manager">
-<title>Property Manager 5.1</title>
+<title>Property Manager 5.2</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/apple-touch-icon.png"><link rel="icon" href="./icons/icon-192.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -740,7 +740,7 @@ const XLSX=(()=>{
 })();
 
 // Application shell: install, offline cache, safe update / storage and first-run setup.
-const PM_VERSION='5.1.0';
+const PM_VERSION='5.2.0';
 let pmInstallPrompt=null,pmRegistration=null,pmReloadForUpdate=false,pmBootReady=false;
 const pmInstalled=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone);
 function pmCanServiceWorker(){return 'serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:'}
@@ -1078,8 +1078,7 @@ function tenantFor(tenants,flatId,month,tenantId){
 function billBelongs(b,t,tenants){
   if(!t||b.flatId!==t.flatId)return false;
   if(b.tenantId!=null)return b.tenantId===t.id;
-  if(b.tenantName&&b.tenantName.trim().toLowerCase()!==t.name.trim().toLowerCase())return false;
-  return tenantFor(tenants,b.flatId,b.month,null)?.id===t.id;
+  return billOwner(b,tenants)?.id===t.id;
 }
 function billOwner(b,tenants){
   if(b.tenantId!=null)return tenantFor(tenants,b.flatId,b.month,b.tenantId);
@@ -1132,8 +1131,13 @@ function invoiceMatchesMonth(b,month,view,day){return (view==='due'?dueDateFor(b
 let billView='rent';
 function setBillView(view){billView=view==='due'?'due':'rent';wsSetMonth(monthKey(),'All',document.getElementById('bill-srch').value,true)}
 async function freezeLegacyRentDates(a,oldDay){for(const b of await a.all('billing'))if(!validDate(b.dueDate)&&validMonth(b.month))await a.put('billing',{...b,rentCollectionMode:invoiceRentMode(b),dueDate:dueDateFor(b,oldDay)})}
+function paintingRule(mode,value){const kind=mode==='fixed'?'fixed':'months',n=Number(value);return {mode:kind,value:value==null||value===''||!Number.isFinite(n)||n<0?1:money(n)}}
+function paintingAmount(rule,rent){return money(rule.mode==='fixed'?rule.value:money(rent)*rule.value)}
+async function paintingPolicy(a){const read=async(k,f)=>a?(await a.get('settings',k))?.value??f:await getSetting(k,f);return paintingRule(await read('paintingChargeMode','months'),await read('paintingChargeValue','1'))}
+function paintingPolicyLabel(rule){return rule.mode==='fixed'?wsMoney(rule.value)+' fixed':rule.value+' month'+(rule.value===1?'':'s')+' of agreed monthly rent'}
+function validatePaintingSettings(keys){if('paintingChargeMode' in keys&&!['months','fixed'].includes(keys.paintingChargeMode))throw Error('Select a valid painting and cleaning method');if('paintingChargeValue' in keys&&(!String(keys.paintingChargeValue).trim()||!positive(keys.paintingChargeValue)||Number(keys.paintingChargeValue)>100000000||Math.abs(Number(keys.paintingChargeValue)-money(keys.paintingChargeValue))>0.000001))throw Error('Enter a non-negative painting and cleaning value (up to 2 decimal places)')}
 async function saveRentPolicySettings(entries){
- const keys=Object.fromEntries(entries);if('rentCollectionMode' in keys&&!['prepaid','postpaid'].includes(keys.rentCollectionMode))throw Error('Select prepaid or postpaid rent');
+ const keys=Object.fromEntries(entries);validatePaintingSettings(keys);if('rentCollectionMode' in keys&&!['prepaid','postpaid'].includes(keys.rentCollectionMode))throw Error('Select prepaid or postpaid rent');
  if('rentDueDay' in keys&&(Number(keys.rentDueDay)<1||Number(keys.rentDueDay)>28||!Number.isInteger(Number(keys.rentDueDay))))throw Error('Rent due day must be 1 to 28');
  return atomic(['settings','billing','auditLog'],async a=>{const old=await rentPolicy(a);const next={mode:rentMode(keys.rentCollectionMode??old.mode),day:rentDay(keys.rentDueDay??old.day)};
  if(old.mode!==next.mode||old.day!==next.day){await freezeLegacyRentDates(a,old.day);await a.add('auditLog',{ts:new Date().toISOString(),action:'rent schedule setting',entity:'settings',details:{before:old,after:next,note:'Existing invoice dates retained'}})}
@@ -2670,7 +2674,7 @@ async function openSettings(){
   const lateFeeType=await getSetting('lateFeeType','flat');
   const lateFeeAmt=await getSetting('lateFeeAmt','0');
   const lateGraceDays=await getSetting('lateGraceDays','5');
-  const policy=await rentPolicy(),rentDueDay=policy.day;
+  const policy=await rentPolicy(),rentDueDay=policy.day,paint=await paintingPolicy();
 
   openModal('⚙️ Settings',`
     <div class="setting-item">
@@ -2697,6 +2701,10 @@ async function openSettings(){
     <div class="setting-item"><label class="setting-label" for="s-rent-mode">Rent collection schedule</label>
       <select class="fc" id="s-rent-mode" onchange="updateRentSettingsExample()"><option value="postpaid" ${policy.mode==='postpaid'?'selected':''}>Postpaid — following month</option><option value="prepaid" ${policy.mode==='prepaid'?'selected':''}>Prepaid — same month</option></select>
       <p class="ws-muted" id="s-rent-example"></p><p class="ws-muted">Applies to newly created invoices only. Existing invoice due dates, payments and credits remain unchanged.</p></div>
+    <div class="setting-item"><label class="setting-label" for="s-paint-mode">Agreed painting &amp; cleaning</label>
+      <select class="fc" id="s-paint-mode" onchange="updatePaintingSettingsExample()"><option value="months" ${paint.mode==='months'?'selected':''}>Multiple of monthly rent</option><option value="fixed" ${paint.mode==='fixed'?'selected':''}>Fixed amount (₹)</option></select>
+      <label class="fl" id="s-paint-label" for="s-paint-value" style="margin-top:8px">Amount</label><input class="fc" id="s-paint-value" type="number" min="0" max="100000000" step="0.01" value="${paint.value}" oninput="updatePaintingSettingsExample()">
+      <p class="ws-muted" id="s-paint-example"></p><p class="ws-muted">Auto-fills new move-out settlements. You can override the amount in the wizard to match the tenant’s agreement. Zero disables the deduction. Existing settlements stay unchanged.</p></div>
     <div style="padding:8px 0 4px;font-size:12px;font-weight:800;color:var(--red);text-transform:uppercase;letter-spacing:.5px;margin-top:8px">Rent due date &amp; late fees</div>
     <div class="frow">
       <div class="fg"><label class="fl">Rent due day (1–28)</label>
@@ -2728,12 +2736,13 @@ async function openSettings(){
       <button class="btn btn-ghost btn-full" onclick="viewAuditLog()" style="font-size:12px">📋 Audit Log</button>
     </div>
     <div style="font-size:11px;color:var(--gray-400);text-align:center;margin-top:6px">Repair recalculates totals on all billing records · Audit log shows all changes</div>
-  `);updateRentSettingsExample();
+  `);updateRentSettingsExample();updatePaintingSettingsExample();
 }
 
+function updatePaintingSettingsExample(){const mode=document.getElementById('s-paint-mode')?.value,value=document.getElementById('s-paint-value')?.value,el=document.getElementById('s-paint-example'),label=document.getElementById('s-paint-label');if(label)label.textContent=mode==='fixed'?'Fixed amount (₹)':'Number of months of rent';if(el)el.textContent='Example for ₹15,000 agreed rent: '+wsMoney(paintingAmount(paintingRule(mode,value),15000));}
 function updateRentSettingsExample(){const mode=document.getElementById('s-rent-mode')?.value,day=document.getElementById('s-dueday')?.value;const el=document.getElementById('s-rent-example');if(el)el.textContent='Example: January rent is due '+wsDate(rentSchedule('2027-01',mode,day).dueDate)+'.';}
 async function saveSettings(){return guarded(async()=>{
- const fields=[['society','s-society'],['countryCode','s-cc'],['expiryDays','s-exp'],['blocks','s-blocks'],['accounts','s-accounts'],['rentCollectionMode','s-rent-mode'],['rentDueDay','s-dueday'],['lateGraceDays','s-grace'],['lateFeeType','s-lftype'],['lateFeeAmt','s-lfamt']];
+ const fields=[['society','s-society'],['countryCode','s-cc'],['expiryDays','s-exp'],['blocks','s-blocks'],['accounts','s-accounts'],['rentCollectionMode','s-rent-mode'],['rentDueDay','s-dueday'],['paintingChargeMode','s-paint-mode'],['paintingChargeValue','s-paint-value'],['lateGraceDays','s-grace'],['lateFeeType','s-lftype'],['lateFeeAmt','s-lfamt']];
  await saveRentPolicySettings(fields.map(([k,id])=>[k,document.getElementById(id).value.trim()]));
  toast('Settings saved');closeModal();renderDash();refresh();
 })}
@@ -2776,6 +2785,8 @@ const SETTING_KEYS=[
   {key:'accounts',     label:'Payment Accounts',        default:'Cash,UPI,Bank,Cheque'},
   {key:'waterRate',    label:'Water Rate (₹/unit)',     default:'0.10'},
   {key:'rentCollectionMode',label:'Rent Collection Schedule',default:'postpaid'},
+  {key:'paintingChargeMode',label:'Painting & Cleaning Method',default:'months'},
+  {key:'paintingChargeValue',label:'Painting & Cleaning Value',default:'1'},
   {key:'rentDueDay',   label:'Rent Due Day',            default:'1'},
   {key:'lateGraceDays',label:'Late Fee Grace Days',     default:'5'},
   {key:'lateFeeType',  label:'Late Fee Type',           default:'flat'},
@@ -3183,7 +3194,7 @@ async function runImport(wb){return guarded(async()=>{
       const key=String(row['Key']||'').trim();
       const val=String(row['Value']??'').trim();
       if(key&&validKeys.has(key)&&val!==''){
-        if(key==='rentCollectionMode'&&!['prepaid','postpaid'].includes(val))throw Error('Invalid rent collection mode in spreadsheet');if(key==='rentDueDay'&&(Number(val)<1||Number(val)>28||!Number.isInteger(Number(val))))throw Error('Invalid rent due day in spreadsheet');if(key==='rentDueDay'||key==='rentCollectionMode')await freezeLegacyRentDates(a,await getSetting('rentDueDay','1'));await setSetting(key,val);
+        validatePaintingSettings({[key]:val});if(key==='rentCollectionMode'&&!['prepaid','postpaid'].includes(val))throw Error('Invalid rent collection mode in spreadsheet');if(key==='rentDueDay'&&(Number(val)<1||Number(val)>28||!Number.isInteger(Number(val))))throw Error('Invalid rent due day in spreadsheet');if(key==='rentDueDay'||key==='rentCollectionMode')await freezeLegacyRentDates(a,await getSetting('rentDueDay','1'));await setSetting(key,val);
         settingsCount++;
       }
     }
@@ -4931,13 +4942,21 @@ async function savePartialPayment(billId){
 // ═══════════════════════════════════════════
 // MOVE-OUT WORKFLOW
 // ═══════════════════════════════════════════
-let moveoutPreviewBills=[];
+let moveoutPreviewBills=[],moveoutPreviewState=null,moveoutLoadRun=0;
+function moveoutBreakdown(bills,date){
+ const month=validDate(date)?date.slice(0,7):'',eligible=bills.filter(b=>validMonth(b.month)&&b.month<=month),final=eligible.filter(b=>b.month===month),earlier=eligible.filter(b=>b.month<month),future=bills.filter(b=>b.month>month);
+ const sum=(rows,fn)=>money(rows.reduce((n,b)=>n+fn(b),0));
+ return {month,eligible,final,earlier,future,currentRent:sum(final,rentBalance),pendingRent:sum(earlier,rentBalance),water:sum(eligible,b=>utilityBalance(b,'water')),elec:sum(eligible,b=>utilityBalance(b,'elec'))};
+}
+function moveoutBalanceFingerprint(ten,pos){return JSON.stringify({tenantId:ten.id,rent:money(ten.rent),deposit:pos.original,remaining:pos.remaining,credits:pos.credits,bills:[...pos.own].sort((a,b)=>a.id-b.id).map(b=>[b.id,b.month,b.tenantId,b.tenantName,money(b.rentDue),money(b.rentPaid),money(b.rentDepositApplied),money(b.waterAmount),utilityCash(b,'water'),money(b.waterDepositApplied),money(b.elecAmount),utilityCash(b,'elec'),money(b.elecDepositApplied)])})}
+function moveoutUnresolved(bills,tenants,flatId){return bills.filter(b=>b.flatId===flatId&&b.tenantId==null&&!billOwner(b,tenants)&&rentBalance(b)+utilityBalance(b,'water')+utilityBalance(b,'elec')>0)}
 function planMoveoutDeposit(bills,deposit,deductions){
  let available=Math.max(0,money(deposit));const allocations=[];
  const ordered=[...bills].sort((a,b)=>a.month.localeCompare(b.month)||a.id-b.id);
- for(const kind of ['rent','water','elec']){
-  let left=money(Math.min(available,Math.max(0,money(deductions[kind]))));
-  for(const b of ordered){
+ const split=validMonth(deductions.finalMonth),groups=split?[['rent',deductions.rent,ordered.filter(b=>b.month<deductions.finalMonth)],['rent',deductions.currentRent,ordered.filter(b=>b.month===deductions.finalMonth)],['water',deductions.water,ordered.filter(b=>b.month<=deductions.finalMonth)],['elec',deductions.elec,ordered.filter(b=>b.month<=deductions.finalMonth)]]:[['rent',deductions.rent,ordered],['water',deductions.water,ordered],['elec',deductions.elec,ordered]];
+ for(const [kind,requested,rows] of groups){
+  let left=money(Math.min(available,Math.max(0,money(requested))));
+  for(const b of rows){
    if(left<=0)break;
    const balance=kind==='rent'?rentBalance(b):utilityBalance(b,kind);
    const amount=money(Math.min(balance,left));if(amount<=0)continue;
@@ -4967,6 +4986,7 @@ async function openMoveOutWizard(){
     return`<option value="${f.id}">${esc(f.block)} — ${esc(f.flatNo)} ${t?'('+esc(t.name)+')':''}`;
   }).join('');
 
+  moveoutPreviewBills=[];moveoutPreviewState=null;++moveoutLoadRun;
   openModal('🚪 Move-Out Wizard',`
     <div style="font-size:13px;color:var(--gray-600);margin-bottom:14px">
       Process a tenant move-out: calculate final dues, deduct from deposit, and mark flat as Vacant.
@@ -4975,56 +4995,42 @@ async function openMoveOutWizard(){
       <select class="fc" id="mo-flat" onchange="loadMoveOutDetails(this.value)">
         <option value="">Choose flat…</option>${flatOpts}
       </select></div>
+    <div class="fg"><label class="fl" for="mo-date">Move-Out Date</label><input class="fc" id="mo-date" type="date" value="${localDate()}" max="${localDate()}" onchange="loadMoveOutDetails(document.getElementById('mo-flat').value,true)"></div>
     <div id="mo-details"></div>
   `);
 }
 
-async function loadMoveOutDetails(flatId){
-  flatId=parseInt(flatId);if(!flatId){moveoutPreviewBills=[];const el=document.getElementById('mo-details');if(el)el.innerHTML='';return;}
-  const fl      = await g('flats',flatId);
-  const ten     = (await ga('tenants')).find(t=>t.flatId===flatId&&!t.movedOut);
-  const bills   = await ga('billing');
-  const tenList=await ga('tenants');
-  const pos=activeDepositPosition(ten,tenList,bills);
-  const deposit=pos.remaining;
-  const monthlyRent = money(ten?.rent??fl?.rent);
-  const own=pos.own;
-
-  // ── Calculate each deduction component ──────────────────────────────────
-  // 1. Pending rent dues
-  const pendingBills=own.filter(b=>rentBalance(b)>0);
-  const pendingRent=pendingBills.reduce((sum,b)=>sum+rentBalance(b),0);
-
-  // 2. Unpaid water dues across all months
-  const waterDues=own.reduce((sum,b)=>sum+utilityBalance(b,'water'),0);
-
-  // 3. Unpaid electricity dues across all months
-  const elecDues=own.reduce((sum,b)=>sum+utilityBalance(b,'elec'),0);
-
-  // 4. Painting & cleaning = 1 month rent (fixed)
-  const paintingCharges = 0;
-
-  // 5. Current month rent (advance deduction on move-out)
-  const currentMonthRent = 0; // Issue the final prorated invoice before move-out; do not double-charge.
-
-  const autoDeduct = pendingRent + waterDues + elecDues + paintingCharges + currentMonthRent;
-  const refund     = deposit - autoDeduct;
-
-  const el=document.getElementById('mo-details');
-  if(!el||Number(document.getElementById('mo-flat')?.value)!==flatId)return;
-  if(!ten||pos.problem){el.innerHTML='<p class="ws-warning">'+esc(pos.problem||'No active tenant')+'</p>';return}
-  moveoutPreviewBills=own;const incoming=bkPending(await bkGet(),flatId);
-
+async function loadMoveOutDetails(flatId,refresh=false){
+  const run=++moveoutLoadRun,el=document.getElementById('mo-details'),date=document.getElementById('mo-date')?.value;
+  const old=refresh&&moveoutPreviewState?.flatId===Number(flatId)?{painting:document.getElementById('mo-painting')?.value,other:document.getElementById('mo-other')?.value,notes:document.getElementById('mo-notes')?.value}:null;
+  moveoutPreviewBills=[];moveoutPreviewState=null;flatId=Number(flatId);if(!el)return;if(!flatId){el.innerHTML='';return;}
+  el.innerHTML='<p class="ws-muted">Loading tenant and invoice balances…</p>';
+  const [fl,tenList,bills,rule,bookings,policy]=await Promise.all([g('flats',flatId),ga('tenants'),ga('billing'),paintingPolicy(),bkGet(),rentPolicy()]);
+  if(run!==moveoutLoadRun||!el.isConnected||Number(document.getElementById('mo-flat')?.value)!==flatId||date!==document.getElementById('mo-date')?.value)return;
+  const ten=tenList.find(t=>t.flatId===flatId&&!t.movedOut);
+  if(!ten||!fl){el.innerHTML='<p class="ws-warning">No active tenant found.</p>';return}
+  const dateEl=document.getElementById('mo-date');if(validDate(ten.moveIn))dateEl.min=ten.moveIn;
+  if(!validDate(date)||date<ten.moveIn||date>localDate()){el.innerHTML='<p class="ws-warning">Select a valid move-out date within the current tenancy.</p>';return}
+  const pos=activeDepositPosition(ten,tenList,bills),deposit=pos.remaining,monthlyRent=money(ten.rent??fl.rent),own=pos.own;
+  if(pos.problem){el.innerHTML='<p class="ws-warning">'+esc(pos.problem)+'</p>';return}
+  const split=moveoutBreakdown(own,date),incoming=bkPending(bookings,flatId),unresolved=moveoutUnresolved(bills,tenList,flatId);
+  const pendingBills=split.earlier.filter(b=>rentBalance(b)>0),pendingRent=split.pendingRent,waterDues=split.water,elecDues=split.elec,currentMonthRent=split.currentRent;
+  const paintingCharges=old?.painting!=null&&positive(old.painting)?money(old.painting):paintingAmount(rule,monthlyRent),otherDues=old?.other!=null&&positive(old.other)?money(old.other):0;
+  const autoDeduct=money(pendingRent+waterDues+elecDues+paintingCharges+currentMonthRent+otherDues),refund=money(deposit-autoDeduct);
+  const expectedRent=rentForStay(monthlyRent,{...ten,moveOutDate:date},split.month),billedRent=money(split.final.reduce((n,b)=>n+money(b.rentDue),0));
+  const blocking=!split.final.length?'Create the final rental-month invoice (including zero rent if waived) before settling.':split.future.length?'Invoices exist after the move-out month. Review them in Billing before settling.':unresolved.length?'Resolve ambiguous outstanding legacy invoices before settling.':split.final.length>1?'Multiple invoices for the final rental month. Review them in Billing before settling.':'';
+  moveoutPreviewBills=split.eligible;moveoutPreviewState={flatId,date,fingerprint:moveoutBalanceFingerprint(ten,pos),month:split.month,rule,defaultPainting:paintingAmount(rule,monthlyRent),blocking};
+  const invoiceNote=split.final.length?("Final month's billed rent: "+wsMoney(billedRent)+' · Outstanding after cash and deposit credits: '+wsMoney(currentMonthRent)+(billedRent!==expectedRent?' · Prorated through selected date: '+wsMoney(expectedRent)+'. Review the invoice if the agreed rent differs.':'')):'No final-month invoice found.';
   function deductRow(label, amt, editable=false, id='', hint=''){
     if(amt===0&&!editable) return'';
     return`<div style="padding:6px 0;border-bottom:1px solid var(--gray-100)">
       <div style="display:flex;align-items:center;justify-content:space-between">
         <div>
           <span style="font-size:12px;color:var(--gray-600)">${label}</span>
-          ${hint?`<div style="font-size:10px;color:var(--teal,#0d9488);margin-top:1px">⚠️ ${hint}</div>`:''}
+          ${hint?`<div style="font-size:10px;color:var(--teal,#0d9488);margin-top:1px">${hint}</div>`:''}
         </div>
         ${editable
-          ? `<input type="number" id="${id}" value="${amt}" oninput="recalcMoRefund()" onclick="this.select()" style="width:100px;padding:4px 8px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:13px;font-weight:700;color:var(--red);text-align:right">`
+          ? `<input type="number" min="0" step="0.01" id="${id}" value="${amt}" oninput="recalcMoRefund()" onclick="this.select()" style="width:100px;padding:4px 8px;border:1.5px solid var(--gray-200);border-radius:7px;font-size:13px;font-weight:700;color:var(--red);text-align:right">`
           : `<span style="font-size:13px;font-weight:700;color:var(--red)">−₹${amt.toLocaleString('en-IN')}</span>`}
       </div>
     </div>`;
@@ -5038,14 +5044,16 @@ async function loadMoveOutDetails(flatId){
       <div style="font-size:13px;font-weight:800;margin-bottom:4px">👤 ${esc(ten?.name||'No tenant')} · ${esc(fl.block)}—${esc(fl.flatNo)}</div>
     </div>
 
+    <div class="ws-review"><strong>Rental period: ${esc(wsPeriod(split.month))}</strong><p class="ws-muted">${esc(invoiceNote)}</p>${blocking?`<p class="ws-warning">${esc(blocking)}</p>`:''}<button class="btn btn-sm btn-outline" onclick="closeModal();wsSetMonth('${split.month}')">Open rental month in Billing</button> <button class="btn btn-sm btn-outline" onclick="loadMoveOutDetails(${flatId},true)">Refresh invoice balances</button>
+    ${split.eligible.filter(b=>rentBalance(b)>0).length?`<div style="margin-top:8px">${split.eligible.filter(b=>rentBalance(b)>0).sort((a,b)=>a.month.localeCompare(b.month)).map(b=>`<div class="bill-sub">${esc(wsPeriod(b.month))} · Due ${esc(wsDate(dueDateFor(b,policy.day)))} · Outstanding ${wsMoney(rentBalance(b))}</div>`).join('')}</div>`:''}</div>
     <div style="font-size:11px;font-weight:800;color:var(--gray-500);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Pending Dues</div>
     <div style="background:white;border:1.5px solid var(--gray-200);border-radius:9px;padding:8px 12px;margin-bottom:10px">
-      ${deductRow('🏠 Additional rent (create final invoice first)', currentMonthRent, true, 'mo-current-rent')}
-      ${deductRow('🎨 Agreed painting & cleaning', paintingCharges, true, 'mo-painting')}
-      ${pendingRent>0 ? deductRow(`💰 Pending Rent (${pendingBills.length} month${pendingBills.length!==1?'s':''})`, pendingRent, true, 'mo-rent-due') : ''}
+      ${deductRow('🏠 Additional rent · '+esc(wsPeriod(split.month)), currentMonthRent, true, 'mo-current-rent','Final-month invoice balance only')}
+      ${deductRow('🎨 Agreed painting & cleaning', paintingCharges, true, 'mo-painting',esc(paintingPolicyLabel(rule))+' · configurable in Settings')}
+      ${deductRow(`💰 Earlier pending rent (${pendingBills.length} invoice${pendingBills.length!==1?'s':''})`, pendingRent, true, 'mo-rent-due','Excludes the final rental month')}
       ${deductRow('💧 Water Bill Pending', waterDues, true, 'mo-water-due', waterDues>0?`₹${waterDues.toLocaleString('en-IN')} to be paid by tenant`:'')}
       ${deductRow('⚡ Electricity Bill Pending', elecDues, true, 'mo-elec-due', elecDues>0?`₹${elecDues.toLocaleString('en-IN')} to be paid by tenant`:'')}
-      ${deductRow('🔧 Other Deductions (damage etc.)', 0, true, 'mo-other')}
+      ${deductRow('🔧 Other Deductions (damage etc.)', otherDues, true, 'mo-other')}
       <div style="display:flex;justify-content:space-between;padding:8px 0 2px;font-size:13px;font-weight:900;color:var(--red);margin-top:4px;border-top:2px solid var(--gray-200)">
         <span>Total Dues</span><span id="mo-total-ded">₹${autoDeduct.toLocaleString('en-IN')}</span>
       </div>
@@ -5061,15 +5069,13 @@ async function loadMoveOutDetails(flatId){
         <span id="mo-refund-label" style="color:${refund>0?'var(--green)':refund<0?'var(--red)':'var(--gray-600)'}">${refund>0?'Refund to Tenant':refund<0?'Amount to be paid by Tenant':'No Refund Due'}</span>
         <span id="mo-refund-amt" style="color:${refund>0?'var(--green)':refund<0?'var(--red)':'var(--gray-600)'}">₹${Math.abs(refund).toLocaleString('en-IN')}</span>
       </div>
-      <div style="font-size:11px;color:var(--gray-500);margin-top:3px">Total Dues ₹${autoDeduct.toLocaleString('en-IN')} − Security Deposit ₹${deposit.toLocaleString('en-IN')}</div>
+      <div style="font-size:11px;color:var(--gray-500);margin-top:3px">Remaining deposit ₹${deposit.toLocaleString('en-IN')} − New deductions ₹${autoDeduct.toLocaleString('en-IN')}</div>
     </div>
 
     <div id="mo-credit-preview" style="margin-bottom:12px"></div>
-    <div class="fg"><label class="fl">Move-Out Date</label>
-      <input class="fc" id="mo-date" type="date" value="${localDate()}"></div>
     <div class="fg"><label class="fl">Notes</label>
-      <textarea class="fc" id="mo-notes" placeholder="Final meter readings, flat condition, key handover…" style="min-height:60px"></textarea></div>
-    <button class="btn btn-red btn-full" onclick="processMoveOut(${flatId},${deposit})">🚪 Process Move-Out</button>
+      <textarea class="fc" id="mo-notes" placeholder="Final meter readings, flat condition, key handover…" style="min-height:60px">${esc(old?.notes||'')}</textarea></div>
+    <button class="btn btn-red btn-full" onclick="processMoveOut(${flatId},${deposit})" ${blocking?'disabled':''}>🚪 Process Move-Out</button>
   `;
 
   // Set correct background
@@ -5078,9 +5084,9 @@ async function loadMoveOutDetails(flatId){
 
 function recalcMoRefund(depositOverride){
   const fields  = ['mo-current-rent','mo-painting','mo-rent-due','mo-water-due','mo-elec-due','mo-other'];
-  const totalDed= fields.reduce((s,id)=>s+(parseFloat(document.getElementById(id)?.value)||0),0);
+  const totalDed=money(fields.reduce((s,id)=>s+money(document.getElementById(id)?.value),0));
   const dep = depositOverride!=null ? depositOverride : parseFloat(document.getElementById('mo-deposit-val')?.value)||0;
-  const ref = dep - totalDed;
+  const ref = money(dep - totalDed);
 
   const dedEl  = document.getElementById('mo-total-ded');
   const refEl  = document.getElementById('mo-refund-amt');
@@ -5094,10 +5100,10 @@ function recalcMoRefund(depositOverride){
   if(refEl)  {refEl.textContent='₹'+Math.abs(ref).toLocaleString('en-IN');refEl.style.color=color;}
   if(refLbl) {refLbl.textContent=label;refLbl.style.color=color;}
   if(box)    box.style.background=bg;
-  if(subEl)  subEl.textContent=`Total Dues ₹${totalDed.toLocaleString('en-IN')} − Security Deposit ₹${dep.toLocaleString('en-IN')}`;
+  if(subEl)  subEl.textContent=`Remaining deposit ₹${dep.toLocaleString('en-IN')} − New deductions ₹${totalDed.toLocaleString('en-IN')}`;
   const preview=document.getElementById('mo-credit-preview');
   if(preview){
-   const rent=money(document.getElementById('mo-rent-due')?.value),plan=planMoveoutDeposit(moveoutPreviewBills,dep,{rent}),applied=money(plan.reduce((n,a)=>n+a.amount,0));
+   const pending=money(document.getElementById('mo-rent-due')?.value),current=money(document.getElementById('mo-current-rent')?.value),rent=money(pending+current),plan=planMoveoutDeposit(moveoutPreviewBills,dep,{rent:pending,currentRent:current,finalMonth:moveoutPreviewState?.month}),applied=money(plan.reduce((n,a)=>n+a.amount,0));
    preview.innerHTML=rent>0?`<div class="sh"><span class="st">Rent adjusted from security deposit</span></div><div style="background:var(--purple-lt);border-radius:9px;padding:10px 12px;font-size:12px;color:var(--purple)">
    ${plan.map(a=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0"><span>${esc(wsPeriod(a.month)||a.month)} · Invoice #${a.billId}</span><b>${depositAmountText(a.amount)}</b></div>`).join('')}
    <div style="margin-top:6px;font-weight:800">Total deposit adjustment: ${depositAmountText(applied)}</div>
@@ -5111,33 +5117,34 @@ function calcMoRefund(deposit){ recalcMoRefund(deposit); } // legacy alias
 
 async function processMoveOut(flatId,deposit){
  const ids=['mo-current-rent','mo-painting','mo-rent-due','mo-water-due','mo-elec-due','mo-other'],values=ids.map(id=>document.getElementById(id)?.value||'0');
- if(values.some(v=>!positive(v))){toast('Deductions must be non-negative');return}
+ if(values.some(v=>!positive(v)||Math.abs(Number(v)-money(v))>0.000001)){toast('Deductions must be non-negative with up to two decimal places');return}
  const [currentMonthRent,painting,rentDue,waterDue,elecDue,other]=values.map(money);
- if(currentMonthRent>0){toast('Create or adjust the final prorated rent invoice first; then return to move-out');return}
+
  const date=document.getElementById('mo-date')?.value,notes=document.getElementById('mo-notes')?.value||'';
  const fl=await g('flats',flatId),tenants=await ga('tenants'),ten=tenants.find(t=>t.flatId===flatId&&!t.movedOut);
  if(!fl||!ten||!validDate(date)||date<ten.moveIn||date>localDate()){toast('Check active tenancy and move-out date');return}
  const allBills=await ga('billing'),pos=activeDepositPosition(ten,tenants,allBills),own=pos.own;
+ if(!moveoutPreviewState||moveoutPreviewState.flatId!==flatId||moveoutPreviewState.date!==date||moveoutPreviewState.fingerprint!==moveoutBalanceFingerprint(ten,pos)){toast('Invoice or tenancy changed; refresh the move-out preview');return}
  if(pos.problem||pos.remaining!==money(deposit)){toast(pos.problem||'Deposit changed; reopen settlement');return}
- const unresolved=(await ga('billing')).filter(b=>b.flatId===flatId&&b.tenantId==null&&!billOwner(b,tenants)&&rentBalance(b)+utilityBalance(b,'water')+utilityBalance(b,'elec')>0);
+ const unresolved=moveoutUnresolved(allBills,tenants,flatId);
  if(unresolved.length){toast('Resolve ambiguous outstanding legacy invoices before settling deposit');return}
- if(!own.some(b=>b.month===date.slice(0,7))){toast('Create the final rental-month invoice before move-out (including zero rent if waived)');return}
- if(own.some(b=>b.month>date.slice(0,7))){toast('Review invoices after the move-out month before settlement');return}
- const actualRent=money(own.reduce((sum,b)=>sum+rentBalance(b),0)),actualWater=money(own.reduce((sum,b)=>sum+utilityBalance(b,'water'),0)),actualElec=money(own.reduce((sum,b)=>sum+utilityBalance(b,'elec'),0));
- if(rentDue>actualRent||waterDue>actualWater||elecDue>actualElec){toast('Deductions exceed outstanding invoice charges');return}
- const dep=pos.original,ded=money(pos.used+painting+rentDue+waterDue+elecDue+other),refund=money(dep-ded);
- const planned=planMoveoutDeposit(own,pos.remaining,{rent:rentDue,water:waterDue,elec:elecDue});
- const reason=[['Prior deposit credits',pos.used],['Pending rent',rentDue],['Water',waterDue],['Electricity',elecDue],['Painting & cleaning',painting],['Other',other]].filter(([,v])=>v>0).map(([k,v])=>k+' ₹'+v.toLocaleString('en-IN')).join(' + ');
- showConfirm('Confirm Move-Out',`${ten.name}: ${refund>=0?'refund due':'tenant owes'} ₹${Math.abs(refund).toLocaleString('en-IN')}. Prior credits: ${wsMoney(pos.used)}. Additional rent deposit credit: ${depositAmountText(planned.filter(a=>a.kind==='rent').reduce((s,a)=>s+a.amount,0))}. Deposit is applied oldest rent first, then water, electricity and other deductions. No cash refund is marked paid.`,()=>guarded(async()=>{
+ const split=moveoutBreakdown(own,date);if(split.final.length>1){toast('Review duplicate final-month invoices before settling');return}
+ if(!split.final.length){toast('Create the final rental-month invoice before move-out (including zero rent if waived)');return}
+ if(split.future.length){toast('Review invoices after the move-out month before settlement');return}
+ if(currentMonthRent>split.currentRent||rentDue>split.pendingRent||waterDue>split.water||elecDue>split.elec){toast('Deductions exceed outstanding invoice charges');return}
+ const dep=pos.original,ded=money(pos.used+painting+currentMonthRent+rentDue+waterDue+elecDue+other),refund=money(dep-ded);
+ const deductions={rent:rentDue,currentRent:currentMonthRent,finalMonth:split.month,water:waterDue,elec:elecDue},planned=planMoveoutDeposit(own,pos.remaining,deductions),paintingSnapshot={...moveoutPreviewState.rule,defaultAmount:moveoutPreviewState.defaultPainting,actualAmount:painting};
+ const prorationNotice=money(split.final.reduce((n,b)=>n+money(b.rentDue),0))!==rentForStay(money(ten.rent??fl.rent),{...ten,moveOutDate:date},split.month)?' Final rental invoice differs from the prorated amount; the existing invoice is used. Confirm this is the agreed amount.':'';
+ const reason=[['Prior deposit credits',pos.used],['Final-month rent',currentMonthRent],['Earlier pending rent',rentDue],['Water',waterDue],['Electricity',elecDue],['Painting & cleaning',painting],['Other',other]].filter(([,v])=>v>0).map(([k,v])=>k+' ₹'+v.toLocaleString('en-IN')).join(' + ');
+ showConfirm('Confirm Move-Out',`${ten.name}: ${refund>=0?'refund due':'tenant owes'} ₹${Math.abs(refund).toLocaleString('en-IN')}. Prior credits: ${wsMoney(pos.used)}. Additional rent deposit credit: ${depositAmountText(planned.filter(a=>a.kind==='rent').reduce((s,a)=>s+a.amount,0))}. Deposit is applied oldest rent first, then water, electricity and other deductions. No cash refund is marked paid.${prorationNotice}`,()=>guarded(async()=>{
   const day=await getSetting('rentDueDay','1');
   const saved=await atomic(['flats','tenants','billing','moveouts','auditLog'],async a=>{
    const fresh=await a.get('tenants',ten.id),flat=await a.get('flats',flatId);if(!fresh||!flat||fresh.movedOut||fresh.flatId!==flatId||money(fresh.deposit)!==dep)throw new Error('Tenancy changed; reopen settlement');
-   const all=await a.all('tenants'),freshPos=requireDepositPosition(fresh,all,await a.all('billing')),bills=freshPos.own;
+   const all=await a.all('tenants'),allFreshBills=await a.all('billing'),freshPos=requireDepositPosition(fresh,all,allFreshBills),bills=freshPos.own;if(moveoutUnresolved(allFreshBills,all,flatId).length||moveoutBalanceFingerprint(fresh,freshPos)!==moveoutBalanceFingerprint(ten,pos))throw Error('Invoice ownership or balances changed; reopen settlement');
    if(JSON.stringify(freshPos.credits)!==JSON.stringify(pos.credits)||freshPos.remaining!==pos.remaining)throw Error('Deposit credits changed; reopen settlement');
-   const nowR=money(bills.reduce((v,b)=>v+rentBalance(b),0)),nowW=money(bills.reduce((v,b)=>v+utilityBalance(b,'water'),0)),nowE=money(bills.reduce((v,b)=>v+utilityBalance(b,'elec'),0));
-   if(nowR!==actualRent||nowW!==actualWater||nowE!==actualElec)throw new Error('Invoice balances changed; reopen settlement');
+   const freshSplit=moveoutBreakdown(bills,date);if(freshSplit.final.length!==1||freshSplit.future.length||currentMonthRent>freshSplit.currentRent||rentDue>freshSplit.pendingRent||waterDue>freshSplit.water||elecDue>freshSplit.elec)throw Error('Invoice balances changed; reopen settlement');
    if(!bills.some(b=>b.month===date.slice(0,7))||bills.some(b=>b.month>date.slice(0,7)))throw new Error('Rental periods changed; reopen settlement');
-   const newAllocations=planMoveoutDeposit(bills,freshPos.remaining,{rent:rentDue,water:waterDue,elec:elecDue});
+   const newAllocations=planMoveoutDeposit(bills,freshPos.remaining,deductions);
    if(JSON.stringify(newAllocations)!==JSON.stringify(planned))throw new Error('Invoice allocation changed; reopen settlement');
    const byId=new Map(bills.map(b=>[b.id,b])),changed=new Set();
    const allocations=[...freshPos.credits,...newAllocations];
@@ -5148,9 +5155,9 @@ async function processMoveOut(flatId,deposit){
     if(b.tenantId==null){b.tenantId=fresh.id;b.tenantName=fresh.name;}
     b.updatedAt=new Date().toISOString();changed.add(billId);
    }
-   for(const c of freshPos.credits){const b=byId.get(c.billId);if(b.tenantId==null){b.tenantId=fresh.id;b.tenantName=fresh.name;changed.add(b.id)}}
+   for(const b of bills)if(b.tenantId==null){b.tenantId=fresh.id;b.tenantName=fresh.name;changed.add(b.id)}
    for(const id of changed)await a.put('billing',normalizeBill(byId.get(id),day));
-   const record={flatId,tenantId:fresh.id,tenantName:fresh.name,tenantPhone:fresh.phone||'',tenantEmail:fresh.email||'',persons:fresh.persons||0,monthlyRent:money(fresh.rent),moveInDate:fresh.moveIn,agreementDur:fresh.agreementDur,agreementEnd:fresh.agreementEnd,noticePeriod:fresh.noticePeriod,tenantRemarks:fresh.remarks,flatNo:flat.flatNo,block:flat.block,deposit:dep,deductions:ded,deductionReason:reason,refund,refundStatus:'Due / not paid',moveOutDate:date,notes,currentMonthRent:0,painting,rentDue:money(rentDue+pos.rent),waterDue:money(waterDue+pos.water),elecDue:money(elecDue+pos.elec),other,allocations,priorDepositCredits:{rent:pos.rent,water:pos.water,elec:pos.elec,total:pos.used},noticeGivenDate:fresh.noticeGivenDate||'',createdAt:new Date().toISOString()};
+   const record={flatId,tenantId:fresh.id,tenantName:fresh.name,tenantPhone:fresh.phone||'',tenantEmail:fresh.email||'',persons:fresh.persons||0,monthlyRent:money(fresh.rent),moveInDate:fresh.moveIn,agreementDur:fresh.agreementDur,agreementEnd:fresh.agreementEnd,noticePeriod:fresh.noticePeriod,tenantRemarks:fresh.remarks,flatNo:flat.flatNo,block:flat.block,deposit:dep,deductions:ded,deductionReason:reason,refund,refundStatus:'Due / not paid',moveOutDate:date,notes,currentMonthRent:money(currentMonthRent+pos.credits.filter(c=>c.kind==='rent'&&c.month===split.month).reduce((n,c)=>n+c.amount,0)),painting,paintingRule:paintingSnapshot,rentDue:money(rentDue+pos.credits.filter(c=>c.kind==='rent'&&c.month!==split.month).reduce((n,c)=>n+c.amount,0)),waterDue:money(waterDue+pos.water),elecDue:money(elecDue+pos.elec),other,allocations,priorDepositCredits:{rent:pos.rent,water:pos.water,elec:pos.elec,total:pos.used},noticeGivenDate:fresh.noticeGivenDate||'',createdAt:new Date().toISOString()};
    const id=await a.add('moveouts',record);await a.put('tenants',{...fresh,movedOut:true,moveOutDate:date,updatedAt:new Date().toISOString()});await a.put('flats',{...flat,status:'Vacant',updatedAt:new Date().toISOString()});await a.add('auditLog',{ts:new Date().toISOString(),action:'settlement',entity:'tenant',entityId:fresh.id,details:{moveoutId:id,allocations,refund}});const incoming=await bkTryAutoTx(a,flatId);return {...record,id,incomingTenantId:incoming};
   });toast(saved.incomingTenantId?'✅ Move-out recorded; incoming tenant activated':'✅ Move-out recorded; refund is due, not paid');closeModal();renderDash();renderFlats();renderTenants();renderBilling();showMoveOutReport(saved)
  }),'Move Out','🚪');
@@ -5165,7 +5172,7 @@ function moveOutStatement(m,society){
   };
   const refund=Number(m.refund??0);
   const deductions=[
-    ['Current Month Rent',m.currentMonthRent],['Painting & Cleaning',m.painting],
+    [m.paintingRule?'Final Rental Month Rent':'Current Month Rent',m.currentMonthRent],['Painting & Cleaning',m.painting],
     ['Rent deductions (incl. earlier credits)',m.rentDue],['Water deductions',m.waterDue],
     ['Electricity deductions',m.elecDue],['Other Deductions',m.other]
   ].filter(([,v])=>Number(v)>0);
@@ -5374,7 +5381,7 @@ async function sendMoveOutWA(m){
     `Move-Out Date : *${m.moveOutDate||'—'}*`,``,
     `Security Deposit : ₹${(m.deposit||0).toLocaleString('en-IN')}`,
   ];
-  if(m.currentMonthRent>0) lines.push(`🏠 Current Month Rent  : −₹${m.currentMonthRent.toLocaleString('en-IN')}`);
+  if(m.currentMonthRent>0) lines.push(`🏠 Final Rental Month Rent : −₹${m.currentMonthRent.toLocaleString('en-IN')}`);
   if(m.painting>0)  lines.push(`🎨 Painting & Cleaning : −₹${m.painting.toLocaleString('en-IN')}`);
   if(m.rentDue>0)   lines.push(`💰 Rent deductions (incl. earlier credits): −₹${m.rentDue.toLocaleString('en-IN')}`);
   if(m.waterDue>0)  lines.push(`💧 Water Bill Pending  : −₹${m.waterDue.toLocaleString('en-IN')}`);
@@ -6868,7 +6875,7 @@ async function renderDash(){
  ${!arrears.length&&!renewals.length?'<p>No overdue rent or upcoming renewals in this view.</p>':''}
  <button class="btn btn-ghost" onclick="openFinanceIntegrity()">Check financial integrity</button></section></div>
  ${v.flats.length?'':'<div class="f3-panel"><h3>No flats yet</h3><p>Add a flat or restore your existing JSON backup.</p><button class="btn btn-primary" onclick="openFlatForm()">Add flat</button> <button class="btn btn-outline" onclick="openFullRestore()">Restore backup</button></div>'}
- <div class="f3-foot">Property Manager 5.1 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
+ <div class="f3-foot">Property Manager 5.2 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
 }
 function openNoticeList(){gotoTab('tenants');document.getElementById('ten-status').value='notice';renderTenants()}
 function wsRenewDays(value){const days=Number(value);return Number.isInteger(days)&&days>=0&&days<=3650?days:60}
