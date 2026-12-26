@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Property Manager">
-<title>Property Manager 5.3</title>
+<title>Property Manager 5.4</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/apple-touch-icon.png"><link rel="icon" href="./icons/icon-192.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -486,7 +486,7 @@ body.dark .f3-hero{background:linear-gradient(145deg,#193449,#185760)}body.dark 
       <button class="chip" onclick="setBillFilter('WaterPending',this)">💧 Water Due</button>
       <button class="chip" onclick="setBillFilter('ElecPending',this)">⚡ Elec Due</button>
     </div>
-    <div style="margin-bottom:8px"><button class="btn btn-sm btn-outline" onclick="openRentPeriodCorrection()">Correct wrongly dated postpaid invoices</button></div><div id="bill-summary"></div>
+    <div id="legacy-billing-banner" style="margin-bottom:8px"></div><div style="margin-bottom:8px"><button class="btn btn-sm btn-outline" onclick="openLegacyCollectionMigration()">Migrate legacy collection months</button> <button class="btn btn-sm btn-outline" onclick="openRentPeriodCorrection()">Correct wrongly dated postpaid invoices</button></div><div id="bill-summary"></div>
     <div id="acct-summary"></div>
     <div id="bill-list"></div>
   </div>
@@ -740,7 +740,7 @@ const XLSX=(()=>{
 })();
 
 // Application shell: install, offline cache, safe update / storage and first-run setup.
-const PM_VERSION='5.3.0';
+const PM_VERSION='5.4.0';
 let pmInstallPrompt=null,pmRegistration=null,pmReloadForUpdate=false,pmBootReady=false;
 const pmInstalled=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone);
 function pmCanServiceWorker(){return 'serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:'}
@@ -1082,6 +1082,7 @@ function billBelongs(b,t,tenants){
 }
 function billOwner(b,tenants){
   if(b.tenantId!=null)return tenantFor(tenants,b.flatId,b.month,b.tenantId);
+  if(b.legacyCollectionMigration?.version===1)return b.legacyCollectionMigration.ownerId==null?null:tenantFor(tenants,b.flatId,b.month,b.legacyCollectionMigration.ownerId);
   if(b.tenantName){const matches=tenants.filter(t=>t.flatId===b.flatId&&occupies(t,b.month)&&t.name.trim().toLowerCase()===b.tenantName.trim().toLowerCase());return matches.length===1?matches[0]:null}
   return tenantFor(tenants,b.flatId,b.month,null);
 }
@@ -1141,7 +1142,7 @@ async function saveRentPolicySettings(entries){
  const keys=Object.fromEntries(entries);validatePaintingSettings(keys);if('rentCollectionMode' in keys&&!['prepaid','postpaid'].includes(keys.rentCollectionMode))throw Error('Select prepaid or postpaid rent');
  if('rentDueDay' in keys&&(Number(keys.rentDueDay)<1||Number(keys.rentDueDay)>28||!Number.isInteger(Number(keys.rentDueDay))))throw Error('Rent due day must be 1 to 28');
  return atomic(['settings','billing','auditLog'],async a=>{const old=await rentPolicy(a);const next={mode:rentMode(keys.rentCollectionMode??old.mode),day:rentDay(keys.rentDueDay??old.day)};
- if(old.mode!==next.mode||old.day!==next.day){await freezeLegacyRentDates(a,old.day);await a.add('auditLog',{ts:new Date().toISOString(),action:'rent schedule setting',entity:'settings',details:{before:old,after:next,note:'Existing invoice dates retained'}})}
+ if(old.mode!==next.mode||old.day!==next.day){if((await a.all('billing')).some(legacyCollectionInvoice))throw Error('Review legacy billing months in Billing before changing the rent schedule.');await freezeLegacyRentDates(a,old.day);await a.add('auditLog',{ts:new Date().toISOString(),action:'rent schedule setting',entity:'settings',details:{before:old,after:next,note:'Existing invoice dates retained'}})}
  for(const [key,value] of entries)await a.put('settings',{key,value});
  })
 }
@@ -1793,6 +1794,8 @@ async function renderBilling(){
  const [allFlats,tenants,allBills,payments]=await Promise.all(['flats','tenants','billing','payments'].map(ga));
  const flats=filterByBuilding(allFlats),ids=new Set(flats.map(f=>f.id)),bills=allBills.filter(b=>ids.has(b.flatId)&&invoiceMatchesMonth(b,mk,view,day));
  if(run!==wsBillingRun||scope!==activeBuilding||mk!==monthKey())return;
+ const legacyCount=allBills.filter(legacyCollectionInvoice).length;
+ const legacyBanner=document.getElementById('legacy-billing-banner');if(legacyBanner)legacyBanner.innerHTML=legacyCount?'<div class="ws-warning">'+legacyCount+' legacy invoice(s) lack a stored schedule. If their saved month was the collection month, run the one-time migration before recording new bills. <button class="btn btn-primary btn-sm" onclick="openLegacyCollectionMigration()">Review migration</button> <button class="btn btn-sm btn-outline" onclick="openKeepLegacyRentalPeriods()">Already correct rental months</button></div>':'';
  document.getElementById('mlbl').textContent=monthLabel()+(view==='due'?' · Collection month':' · Rent period');
  document.getElementById('bill-view').value=view;document.getElementById('bill-policy-note').textContent=view==='due'?'Scheduled collection (not actual payment date): '+rentModeLabel(policy.mode)+' · New invoices cover '+wsPeriod(rentalMonth)+'. Issued invoices retain their own due dates.':'New invoices: '+rentModeLabel(policy.mode)+' · Day '+day+' · '+(policy.mode==='postpaid'?'following month':'same month')+'. Existing due dates retained.';
  const noEntry=document.querySelector('#bill-chips .chip[onclick*="NoEntry"]');if(noEntry)noEntry.style.display='';
@@ -1816,7 +1819,7 @@ async function renderBilling(){
  if(run!==wsBillingRun||scope!==activeBuilding||mk!==monthKey())return;
  document.getElementById('bill-list').innerHTML=entries.map(({bill:b,flat:f,ten},i)=>{
   const rentDue=b?money(b.rentDue):rentForStay(ten.rent,ten,rentalMonth),status=b?statusFor(b,day):'No Entry',remaining=b?rentBalance(b):rentDue,water=b?utilityBalance(b,'water'):0,elec=b?utilityBalance(b,'elec'):0;
-  return `<div class="card"><div class="bill-row"><div><div class="cname">${esc(f.block)} — ${esc(f.flatNo)}</div><div class="bill-sub">${esc(ten?.name||b?.tenantName||'Unassigned tenancy')} · Rent due ₹${rentDue.toLocaleString('en-IN')}</div><div class="bill-sub"><b>${esc(rentPeriodLabel(b?.month||rentalMonth))}</b> · ${esc(rentScheduleText(b||{month:rentalMonth,...rentSchedule(rentalMonth,policy.mode,day,ten)},day))}</div>${b?`<div class="bill-sub">${noticeInfo(ten)?noticeBadge(ten)+' · ':''}Rent cash received ${depositAmountText(b.rentPaid)} · Rent balance ${depositAmountText(remaining)}</div>${money(b.rentDepositApplied)>0?`<div class="bill-sub" style="color:var(--purple);font-weight:800">🔐 Security deposit adjusted: ${depositAmountText(b.rentDepositApplied)}</div>`:''}`:''}</div><div>${b?depositRentBadge(b,day):'<span class="badge bg-yellow">No Entry</span>'}</div></div>
+  return `<div class="card"><div class="bill-row"><div><div class="cname">${esc(f.block)} — ${esc(f.flatNo)}</div><div class="bill-sub">${esc(ten?.name||b?.tenantName||'Unassigned tenancy')} · Rent due ₹${rentDue.toLocaleString('en-IN')}</div><div class="bill-sub"><b>${esc(rentPeriodLabel(b?.month||rentalMonth))}</b> · ${esc(rentScheduleText(b||{month:rentalMonth,...rentSchedule(rentalMonth,policy.mode,day,ten)},day))}</div>${b?`<div class="bill-sub">${noticeInfo(ten)?noticeBadge(ten)+' · ':''}Rent cash received ${depositAmountText(b.rentPaid)} · Rent balance ${depositAmountText(remaining)}</div>${b.legacyCollectionMigration?.review?'<div class="bill-sub" style="color:var(--amber)">Historical tenancy / settlement requires review</div>':''}${money(b.rentDepositApplied)>0?`<div class="bill-sub" style="color:var(--purple);font-weight:800">🔐 Security deposit adjusted: ${depositAmountText(b.rentDepositApplied)}</div>`:''}`:''}</div><div>${b?depositRentBadge(b,day):'<span class="badge bg-yellow">No Entry</span>'}</div></div>
   ${b?`<div class="util-row">${money(b.waterAmount)>0?`<span>💧 Balance ₹${water.toLocaleString('en-IN')}</span>`:''}${money(b.elecAmount)>0?`<span>⚡ Balance ₹${elec.toLocaleString('en-IN')}</span>`:''}${fees[i]>0?`<span style="color:var(--red)">⏰ Estimated late fee ₹${fees[i].toLocaleString('en-IN')} (not posted)</span>`:''}</div>`:''}
   <div class="cact">${b?(remaining>0?`<button class="btn btn-sm btn-green" onclick="wsOpenRent(${b.id})">Record rent</button>`:''):`<button class="btn btn-sm btn-amber" onclick="openBillForTenancy(${f.id},${ten.id})">+ Create invoice</button>`}
   ${b&&remaining>0&&ten&&!ten.movedOut?`<button class="btn btn-sm btn-outline" onclick="openRentDeposit(${b.id})">🔐 Adjust from deposit</button>`: ''}
@@ -2095,7 +2098,10 @@ async function applyProratedRentToForm(flatId, fullRent){
 async function pullWaterReading(flatId){
   const month = document.getElementById('bf-month')?.value || monthKey();
   const allReadings = await ga('waterReadings');
-  const reading = allReadings.filter(r=>r.flatId===flatId&&r.month===month)
+  const allBills=await ga('billing'),editing=editId?allBills.find(b=>b.id===editId):null;
+  const readingMonth=editing?.legacyCollectionMigration?.collectionMonth||month;
+  const reserved=allBills.some(b=>b.flatId===flatId&&b.legacyCollectionMigration?.collectionMonth===readingMonth&&b.id!==editing?.id);
+  const reading = allReadings.filter(r=>r.flatId===flatId&&r.month===readingMonth&&(!reserved||editing?.legacyCollectionMigration))
                     .sort((a,b)=>b.id-a.id)[0]; // latest entry for that month
 
   const wuEl = document.getElementById('bf-wu');
@@ -2186,6 +2192,7 @@ async function saveBill(){
   await atomic(['billing','payments','auditLog','flats','tenants'],async a=>{
     const freshFlat=await a.get('flats',flatId),freshT=tenantId?await a.get('tenants',tenantId):null;if(!freshFlat||(tenantId&&(!freshT||freshT.flatId!==flatId||!occupies(freshT,month))))throw Error('Flat or tenancy changed; reopen invoice');
     const bills=await a.all('billing'),prev=currentId?await a.get('billing',currentId):null;
+    if((!prev&&bills.some(legacyCollectionInvoice))||(prev&&legacyCollectionInvoice(prev)))throw Error('Review legacy billing months before creating or editing invoices.');
     if(currentId&&(!prev||prev.flatId!==flatId||prev.month!==month||(prev.tenantId!=null&&prev.tenantId!==tenantId)))throw new Error('Invoice identity changed; reopen it');
     if(bills.some(b=>b.id!==currentId&&sameInvoice(b,data)))throw new Error('An invoice already exists for this tenancy and month');
     if(!prev&&bills.some(b=>b.flatId===flatId&&b.month===month&&b.tenantId==null))throw new Error('Resolve the unassigned historical invoice first');
@@ -2304,7 +2311,7 @@ async function previewAddMonth(){
 async function generateMonth(month,scope=true){
  if(!validMonth(month))throw new Error('Invalid rental month');const candidates=await billingCandidates(month,scope),day=await getSetting('rentDueDay','1');
  return atomic(['billing','auditLog','flats','tenants'],async a=>{
- const existing=await a.all('billing'),policy=await rentPolicy(a);let count=0;
+ const existing=await a.all('billing'),policy=await rentPolicy(a);if(existing.some(legacyCollectionInvoice))throw Error('Review legacy billing months before generating new invoices.');let count=0;
  for(const {flat,tenant,rentDue} of candidates){
   const fresh=await a.get('tenants',tenant.id),freshFlat=await a.get('flats',flat.id);if(!fresh||!freshFlat||JSON.stringify(fresh)!==JSON.stringify(tenant)||JSON.stringify(freshFlat)!==JSON.stringify(flat))continue;
   if(existing.some(b=>b.flatId===flat.id&&b.month===month&&(b.tenantId===tenant.id||b.tenantId==null)))continue;
@@ -3543,8 +3550,10 @@ async function saveWaterReading(flatId, month, rate, date, idx){
     const existing=await a.all('waterReadings'),dup=existing.find(r=>r.flatId===flatId&&r.month===month);
     const reading={flatId,month,previousReading:prev,currentReading:curr,units,rate,amount:amt,readingDate:date,notes,createdAt:dup?.createdAt||new Date().toISOString()};
     if(dup)await a.put('waterReadings',{...dup,...reading});else await a.add('waterReadings',reading);
-    const bills=(await a.all('billing')).filter(b=>b.flatId===flatId&&b.month===month);
-    if(bills.length===1&&!utilityCash(bills[0],'water')&&!money(bills[0].waterDepositApplied)&&bills[0].waterStatus!=='Paid')await a.put('billing',normalizeBill({...bills[0],waterUnits:units,waterRate:rate,waterAmount:amt}));
+    const allBills=await a.all('billing'),legacy=allBills.filter(b=>b.flatId===flatId&&b.legacyCollectionMigration?.collectionMonth===month),canonical=allBills.filter(b=>b.flatId===flatId&&b.month===month);
+    const bills=legacy.length?legacy:canonical;
+    if(legacy.length&&canonical.some(b=>!legacy.some(l=>l.id===b.id)))review=true;
+    if(!review&&bills.length===1&&!legacyCollectionInvoice(bills[0])&&!utilityCash(bills[0],'water')&&!money(bills[0].waterDepositApplied)&&bills[0].waterStatus!=='Paid')await a.put('billing',normalizeBill({...bills[0],waterUnits:units,waterRate:rate,waterAmount:amt}));
     else if(bills.length)review=true;
     await a.add('auditLog',{ts:new Date().toISOString(),action:'save',entity:'waterReading',entityId:flatId,details:{month,amount:amt,invoiceNeedsReview:review}});
   })}catch(e){toast(e.message||'Reading not saved');return}
@@ -4698,6 +4707,91 @@ function removePin(){
 }
 
 // Reviewed rent-period correction. This changes the invoice period, not just the receipt label.
+// Legacy collection-month migration. Preview and apply as a single source transaction.
+function legacyCollectionInvoice(b){return validMonth(b.month)&&!b.rentCollectionMode&&!validDate(b.dueDate)&&!b.legacyCollectionMigration&&!b.periodCorrections?.length}
+function legacyCollectionPlan(data,day=1,at=''){
+ const candidates=data.billing.filter(legacyCollectionInvoice),byId=new Map(candidates.map(b=>[b.id,b])),changes=[],warnings=[],counts={},flats=new Map(data.flats.map(f=>[f.id,f]));
+ const st=a4State(data),paymentChanges=[],moveoutChanges=[],warn=(b,msg)=>warnings.push({id:b.id,flat:wsFlat(flats.get(b.flatId)),name:b.tenantName||'Unassigned tenancy',from:b.month,to:rentMonthOffset(b.month,-1),message:msg});
+ const locked=(b,m)=>{const lock=st.locks[a4Property(st,flats.get(b.flatId)?.block)];return st.active&&lock&&m<=lock};
+ for(const b of candidates){
+  const month=rentMonthOffset(b.month,-1),owner=billOwner(b,data.tenants),schedule=rentSchedule(month,'postpaid',day,owner);
+  if(!flats.has(b.flatId))throw Error('Invoice #'+b.id+' has no flat; resolve before migration.');
+  if(locked(b,b.month)||locked(b,month))throw Error('Invoice #'+b.id+' affects a locked accounting period.');
+  const warningsBefore=warnings.length;
+  if(owner&&!occupies(owner,month))warn(b,'Corrected rental period is outside the recorded tenancy dates; verify the original move-in/out record.');
+  if(!owner)warn(b,'Historical tenancy unresolved; existing name and tenant ID retained.');
+  for(const m of data.moveouts)if((m.allocations||[]).some(a=>a.billId===b.id)&&((validDate(m.moveInDate)&&m.moveInDate>monthEnd(month))||(validDate(m.moveOutDate)&&m.moveOutDate<month+'-01')))warn(b,'Linked settlement dates do not cover the corrected rental period; review the original settlement.');
+  const migration={version:1,collectionMonth:b.month,ownerId:owner?.id??null,at,review: warnings.length>warningsBefore};
+  const correction={from:b.month,to:month,oldDueDate:b.dueDate||'',newDueDate:schedule.dueDate,originalReceiptNo:rentCorrectionReceiptNo(b),reason:'Confirmed historical postpaid collection month; converted to service month',at};
+  const next={...b,month,...schedule,legacyCollectionMigration:migration,periodCorrections:[...(b.periodCorrections||[]),correction]};
+  // Preserve all financial values, recorded payment dates, tenant IDs, status and utility details exactly.
+  changes.push(next);counts[b.month]=(counts[b.month]||0)+1;
+ }
+ const existing=data.billing.filter(b=>!byId.has(b.id));
+ for(const b of changes)if(existing.some(x=>x.flatId===b.flatId&&x.month===b.month&&(x.tenantId==null||b.tenantId==null||sameInvoice(x,b))))throw Error('Corrected invoice #'+b.id+' conflicts with an existing scheduled invoice. Review before migration; nothing was changed.');
+ const keys=new Set();for(const b of changes){if(keys.has(billKey(b)))throw Error('Duplicate legacy invoice #'+b.id+'; resolve before migration.');keys.add(billKey(b))}
+ for(const p of data.payments){const old=byId.get(p.billId);if(!old)continue;if(p.month&&p.month!==old.month)throw Error('Payment #'+p.id+' has conflicting period; review before migration.');paymentChanges.push({...p,month:rentMonthOffset(old.month,-1)});}
+ let allocations=0;
+ function remap(a,live){const old=byId.get(a.billId);if(!old)return a;if(a.month&&a.month!==old.month)throw Error('Settlement allocation for invoice #'+old.id+' has conflicting period.');if(live)allocations++;return {...a,month:rentMonthOffset(old.month,-1),legacyCollectionMonth:old.month}}
+ for(const m of data.moveouts){
+  const next={...m};
+  if(Array.isArray(m.allocations))next.allocations=m.allocations.map(a=>remap(a,true));
+  if(Array.isArray(m.rentCorrections))next.rentCorrections=m.rentCorrections.map(c=>({...c,...(Array.isArray(c.allocations)?{allocations:c.allocations.map(a=>remap(a,false))}:{}),...(Array.isArray(c.entries)?{entries:c.entries.map(a=>remap(a,false))}:{})}));
+  if(JSON.stringify(next)!==JSON.stringify(m))moveoutChanges.push(next);
+ }
+ const plan={changes,paymentChanges,moveoutChanges,counts,warnings,allocations};
+ // Preview must not ignore changes to source records or accounting period locks.
+ return plan;
+}
+function legacyCollectionSignature(data,day){return JSON.stringify({day,billing:data.billing,payments:data.payments,moveouts:data.moveouts,flats:data.flats,tenants:data.tenants,settings:data.settings})}
+async function legacyCollectionSnapshot(){return new Promise((ok,no)=>{const tx=db.transaction([...A4_STORES,'settings'],'readonly'),data={};tx.oncomplete=()=>ok(data);tx.onabort=()=>no(tx.error||Error('Could not read billing records'));for(const st of [...A4_STORES,'settings']){const r=tx.objectStore(st).getAll();r.onsuccess=()=>data[st]=r.result;}})}
+async function applyLegacyCollectionMigration(expected){
+ return atomic(['billing','payments','moveouts','auditLog','settings','flats','tenants'],async a=>{
+  const data=await a4Read(a),policy=await rentPolicy(a);
+  if(legacyCollectionSignature(data,policy.day)!==expected)throw Error('Records changed after preview. Please reopen the migration.');
+  const at=new Date().toISOString(),plan=legacyCollectionPlan(data,policy.day,at);
+  if(!plan.changes.length)return 0;
+  for(const b of plan.changes)await a.put('billing',b);
+  for(const p of plan.paymentChanges)await a.put('payments',p);
+  for(const m of plan.moveoutChanges)await a.put('moveouts',m);
+  await a.add('auditLog',{ts:at,action:'legacy postpaid collection month migration',entity:'billing',details:{count:plan.changes.length,invoiceIds:plan.changes.map(b=>b.id),months:plan.counts,paymentIds:plan.paymentChanges.map(p=>p.id),settlementIds:plan.moveoutChanges.map(m=>m.id),review:plan.warnings}});
+  return plan.changes.length;
+ });
+}
+async function keepLegacyRentalPeriods(expected,mode){
+ return atomic(['billing','auditLog','settings','flats','tenants'],async a=>{
+  const data=await a4Read(a),policy=await rentPolicy(a);
+  if(legacyCollectionSignature(data,policy.day)!==expected)throw Error('Records changed; reopen the review.');
+  if(!['prepaid','postpaid'].includes(mode))throw Error('Select a payment schedule.');
+  const rows=data.billing.filter(legacyCollectionInvoice);
+  for(const b of rows)await a.put('billing',{...b,...rentSchedule(b.month,mode,policy.day,billOwner(b,data.tenants))});
+  await a.add('auditLog',{ts:new Date().toISOString(),action:'confirmed legacy months are rental periods',entity:'billing',details:{count:rows.length,mode}});
+  return rows.length;
+ });
+}
+async function openKeepLegacyRentalPeriods(){return guarded(async()=>{
+ const data=await legacyCollectionSnapshot(),policy=await rentPolicy(),rows=data.billing.filter(legacyCollectionInvoice),signature=legacyCollectionSignature(data,policy.day);
+ if(!rows.length)return toast('No unresolved legacy invoice dates.');
+ openModal('Keep original rental periods',`<p class="ws-warning">Use only if the old month already represents the month of stay. For collection-month records (such as APR Residency's original postpaid billing), use migration instead.</p><p>${rows.length} historical invoices will keep their existing rental months.</p><div class="fg"><label class="fl">Historical schedule</label><select id="lcm-keep-mode" class="fc"><option value="postpaid" ${policy.mode==='postpaid'?'selected':''}>Postpaid</option><option value="prepaid" ${policy.mode==='prepaid'?'selected':''}>Prepaid</option></select></div><label class="f3-check"><input type="checkbox" id="lcm-keep-confirm"> I have saved a full backup and confirmed the months already represent actual rental periods.</label><button class="btn btn-primary btn-full" id="lcm-keep-apply">Confirm original rental periods</button>`);
+ document.getElementById('lcm-keep-apply').onclick=()=>{if(!document.getElementById('lcm-keep-confirm').checked)return toast('Confirm backup and rental periods first');const mode=document.getElementById('lcm-keep-mode').value;showConfirm('Keep original rental periods','Store the chosen schedule without shifting invoices?',()=>guarded(async()=>{const n=await keepLegacyRentalPeriods(signature,mode);closeModal();toast(n+' rental periods confirmed');renderBilling();renderDash()}),'Confirm','↔')};
+})}
+
+async function openLegacyCollectionMigration(){return guarded(async()=>{
+ const data=await legacyCollectionSnapshot(),policy=await rentPolicy(),plan=legacyCollectionPlan(data,policy.day),signature=legacyCollectionSignature(data,policy.day);
+ if(!plan.changes.length){openModal('Legacy billing migration','<p>No unscheduled legacy invoices found. Existing explicit rental periods and payment schedules are unchanged.</p>');return}
+ const before=data.billing.filter(legacyCollectionInvoice),cash=before.reduce((s,b)=>s+Math.round(cashCollected(b)*100),0)/100;
+ openModal('Migrate historical postpaid billing',`<p class="ws-warning">For old data where the saved month was the collection month, e.g. December collected for November rent. This converts the entire legacy chain in one transaction so paid invoices are not shifted into the following collection month. It applies across all buildings; do not run for historical prepaid data or already-correct rental-period data.</p>
+ <div class="sh"><span class="st">${plan.changes.length} invoices · ${plan.paymentChanges.length} payment links · ${plan.allocations} settlement allocations</span></div>
+ <p>Cash recorded: <b>${wsMoney(cash)}</b> (unchanged). Payment dates, accounts, invoice IDs, rent and utility amounts, deposit credits, refund amounts, documents and meter readings stay unchanged. Accounting will retain the original vouchers and post reversals/corrections as needed.</p>
+ ${Object.entries(plan.counts).sort().map(([m,n])=>`<div class="f3-ledger-row"><span>${esc(wsPeriod(m))} collection → ${esc(wsPeriod(rentMonthOffset(m,-1)))} rent</span><strong>${n}</strong></div>`).join('')}
+ <details style="margin:12px 0"><summary><b>${new Set(plan.warnings.map(w=>w.id)).size} historical invoice(s) flagged for review</b></summary><p class="ws-muted">Original tenancy and settlement dates are retained. No tenant or deposit is reassigned. Correct these separately if the recorded dates or historic names are wrong.</p>${plan.warnings.map(w=>`<div class="f3-ledger-row"><span><strong>#${w.id} · ${esc(w.flat)} · ${esc(w.name)}</strong><small>${esc(wsPeriod(w.to))} · ${esc(w.message)}</small></span></div>`).join('')}</details>
+ <button class="btn btn-outline btn-full" onclick="exportFullBackup()">Download safety backup first</button>
+ <label class="f3-check"><input type="checkbox" id="lcm-backup"> I have saved and verified a full JSON backup before migration.</label>
+ <label class="f3-check"><input type="checkbox" id="lcm-confirm"> I confirm these legacy months were collection months, not rental periods. I have reviewed the flagged historical records.</label>
+ <button class="btn btn-primary btn-full" id="lcm-apply">Apply one-time migration</button>`);
+ document.getElementById('lcm-apply').onclick=()=>{if(!document.getElementById('lcm-backup').checked||!document.getElementById('lcm-confirm').checked)return toast('Confirm the safety backup and historical convention first');showConfirm('Confirm migration','Convert '+plan.changes.length+' historical invoices? This preserves all cash amounts and dates. The full backup provides rollback.',()=>guarded(async()=>{const n=await applyLegacyCollectionMigration(signature);closeModal();toast(n+' historical invoices migrated');billView='due';wsSetMonth(localDate().slice(0,7),'All','',true);renderDash()}),'Migrate billing','↔')};
+})}
+
 function rentCorrectionReceiptNo(b){return 'RCP-'+b.flatId+'-'+b.month.replace('-','')+'-'+b.id}
 function rentCorrectionHasCredits(b,moveouts){return ['rent','water','elec'].some(k=>money(b[k+'DepositApplied'])!==0)||!!b.noticeDepositCredits?.length||moveouts.some(m=>(m.allocations||[]).some(a=>a.billId===b.id)||(m.rentCorrections||[]).some(c=>(c.entries||[]).some(a=>a.billId===b.id)))}
 function rentCorrectionStub(b,source,payments,moveouts){
@@ -6953,7 +7047,7 @@ async function renderDash(){
  ${!arrears.length&&!renewals.length?'<p>No overdue rent or upcoming renewals in this view.</p>':''}
  <button class="btn btn-ghost" onclick="openFinanceIntegrity()">Check financial integrity</button></section></div>
  ${v.flats.length?'':'<div class="f3-panel"><h3>No flats yet</h3><p>Add a flat or restore your existing JSON backup.</p><button class="btn btn-primary" onclick="openFlatForm()">Add flat</button> <button class="btn btn-outline" onclick="openFullRestore()">Restore backup</button></div>'}
- <div class="f3-foot">Property Manager 5.3 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
+ <div class="f3-foot">Property Manager 5.4 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
 }
 function openNoticeList(){gotoTab('tenants');document.getElementById('ten-status').value='notice';renderTenants()}
 function wsRenewDays(value){const days=Number(value);return Number.isInteger(days)&&days>=0&&days<=3650?days:60}
