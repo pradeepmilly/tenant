@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Property Manager">
-<title>Property Manager 5.9.2</title>
+<title>Property Manager 6.0.0</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/apple-touch-icon.png"><link rel="icon" href="./icons/icon-192.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -496,7 +496,7 @@ body.dark .f3-hero{background:linear-gradient(145deg,#193449,#185760)}body.dark 
     <div class="ws-more-search"><div class="srch"><span class="srch-ico" aria-hidden="true">⌕</span><input type="search" id="ws-more-filter" aria-label="Filter tools" placeholder="Find a tool, e.g. PDF, Expenses, Backup…" oninput="wsMoreFilter(this.value)"></div>
     <p id="ws-more-count" class="ws-muted" role="status"></p><p id="ws-more-empty" class="ws-muted" hidden>No matching tools. Try a different search.</p></div>
     <div class="sh"><span class="st">Actions</span></div>
-    <div class="more-grid" id="more-actions"><div class="mcard" onclick="openAppStorage()" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAppStorage()}"><div class="mico">⬇</div><div class="mtxt">App &amp; storage</div><div class="msub" id="pm-status">Install, offline &amp; backups</div></div>
+    <div class="more-grid" id="more-actions"><div class="mcard" onclick="openCloudCenter()"><div class="mico">☁️</div><div class="mtxt">Cloud workspace</div><div class="msub" id="pc-status">Local only</div></div><div class="mcard" onclick="openAppStorage()" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAppStorage()}"><div class="mico">⬇</div><div class="mtxt">App &amp; storage</div><div class="msub" id="pm-status">Install, offline &amp; backups</div></div>
       <div class="mcard" onclick="doMarkPaid()"><div class="mico">✅</div><div class="mtxt">Mark as Paid</div><div class="msub">Update rent status</div></div>
       <div class="mcard" onclick="doAddNextMonth()"><div class="mico">📅</div><div class="mtxt">Generate Invoices</div><div class="msub">Tenancy-based monthly billing</div></div><div class="mcard" onclick="configureAutoBilling()"><div class="mico">⚙️</div><div class="mtxt">Auto Billing</div><div class="msub">Optional on startup</div></div>
       <div class="mcard" onclick="doOverdueWA()"><div class="mico">💬</div><div class="mtxt">Overdue Alerts</div><div class="msub">WhatsApp reminders</div></div>
@@ -740,7 +740,7 @@ const XLSX=(()=>{
 })();
 
 // Application shell: install, offline cache, safe update / storage and first-run setup.
-const PM_VERSION='5.9.2';
+const PM_VERSION='6.0.0';
 let pmInstallPrompt=null,pmRegistration=null,pmReloadForUpdate=false,pmBootReady=false;
 const pmInstalled=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone);
 function pmCanServiceWorker(){return 'serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:'}
@@ -763,13 +763,13 @@ function pmPWAInit(){
 async function pmInstall(){
  if(pmInstalled())return toast('Already running as an installed app');
  if(pmInstallPrompt){const d=pmInstallPrompt;pmInstallPrompt=null;await d.prompt();const choice=await d.userChoice;if(choice.outcome==='accepted')toast('Installation requested');pmStatus();return}
- openModal('Install Property Manager',`<p class="ws-muted">Open the deployed HTTPS website in your browser. This is a Progressive Web App (PWA), not an App Store or Play Store binary.</p><div class="f3-panel"><h3>iPhone / iPad</h3><p>Safari → Share → Add to Home Screen → Open as Web App → Add.</p></div><div class="f3-panel"><h3>Android</h3><p>Chrome menu → Install app / Add to home screen.</p></div><div class="f3-panel"><h3>Windows</h3><p>Open in Edge or Chrome and use the browser’s Install app command.</p></div><p class="ws-warning">Each browser, device and installed app may have separate local storage. Export a full JSON backup and restore onto the new installation; there is no automatic cross-device sync.</p><button class="btn btn-outline btn-full" onclick="openAppStorage()">App & storage controls</button>`);
+ openModal('Install Property Manager',`<p class="ws-muted">Open the deployed HTTPS website in your browser. This is a Progressive Web App (PWA), not an App Store or Play Store binary.</p><div class="f3-panel"><h3>iPhone / iPad</h3><p>Safari → Share → Add to Home Screen → Open as Web App → Add.</p></div><div class="f3-panel"><h3>Android</h3><p>Chrome menu → Install app / Add to home screen.</p></div><div class="f3-panel"><h3>Windows</h3><p>Open in Edge or Chrome and use the browser’s Install app command.</p></div><p class="ws-warning">Each device has its own local storage. Connect the same owner cloud workspace on each device for optional synchronization; otherwise use full JSON export and restore.</p><button class="btn btn-primary btn-full" onclick="openCloudCenter()">Cloud workspace</button><button class="btn btn-outline btn-full" onclick="openAppStorage()">App & storage controls</button>`);
 }
 async function openAppStorage(){
  let estimate=null,persistent=null;try{estimate=await navigator.storage?.estimate?.();persistent=await navigator.storage?.persisted?.()}catch(_){}
  const mb=n=>Number.isFinite(n)?(n/1048576).toFixed(1)+' MB':'Unknown';
  openModal('App & storage',`<div class="ws-review"><dl><dt>Version</dt><dd>${PM_VERSION}</dd><dt>Installation</dt><dd>${pmInstalled()?'Standalone app':'Browser'}</dd><dt>Connection</dt><dd>${navigator.onLine?'Online':'Offline'}</dd><dt>Offline app cache</dt><dd>${navigator.serviceWorker?.controller?'Active':pmRegistration?'Preparing':'Not available'}</dd><dt>Device data usage</dt><dd>${mb(estimate?.usage)}</dd><dt>Browser storage quota</dt><dd>${mb(estimate?.quota)}</dd><dt>Persistent storage</dt><dd>${persistent===true?'Granted':persistent===false?'Not granted':'Unknown'}</dd></dl></div>
- <p class="ws-warning">Local data is private to this device/browser profile, but is not encrypted by this app. Clearing site data, private browsing, uninstalling or storage eviction can remove records. Use JSON backups regularly. App installation does not sync data.</p>
+ <p class="ws-warning">Local data is private to this device/browser profile, but is not encrypted by this app. Clearing site data, private browsing, uninstalling or storage eviction can remove records. Use JSON backups regularly. Cloud sync is optional and does not start until you connect your workspace.</p><button class="btn btn-primary btn-full" onclick="openCloudCenter()">Cloud workspace</button>
  <button class="btn btn-primary btn-full" onclick="pmInstall()">Install app</button>
  <button class="btn btn-outline btn-full" onclick="pmPersist()">Request persistent storage</button>
  <button class="btn btn-outline btn-full" onclick="exportFullBackup()">Download full JSON backup</button><button class="btn btn-outline btn-full" onclick="openFullRestore()">Restore full JSON backup</button><button class="btn btn-outline btn-full" onclick="pmUpdate()">${pmRegistration?.waiting?'Apply downloaded update':'Check for app update'}</button><button class="btn btn-ghost btn-full" onclick="pmLockNow()">Lock app now</button>`);
@@ -811,7 +811,7 @@ async function pmFirstRun(){
  <div class="fg"><label class="fl" for="pm-buildings">Building / block names (optional)</label><input class="fc" id="pm-buildings" maxlength="300" placeholder="e.g. Block A, Block B"></div>
  <div class="fg"><label class="fl" for="pm-accounts">Payment accounts</label><input class="fc" id="pm-accounts" maxlength="300" value="Cash,Bank,UPI"></div>
  <div class="fg"><label class="fl" for="pm-rent-mode">Rent collection schedule</label><select class="fc" id="pm-rent-mode"><option value="postpaid">Postpaid — January rent due in February</option><option value="prepaid">Prepaid — January rent due in January</option></select></div><div class="fg"><label class="fl" for="pm-rent-day">Rent due day (1–28)</label><input class="fc" id="pm-rent-day" type="number" min="1" max="28" value="1"></div>
- <button class="btn btn-primary btn-full" id="pm-start">Create empty workspace</button><button class="btn btn-outline btn-full" onclick="openFullRestore()">Restore existing full JSON backup</button><p class="ws-muted">No sample tenants, buildings, invoices or cash balances are created. You can edit settings later.</p>`);
+ <button class="btn btn-primary btn-full" id="pm-start">Create empty workspace</button><button class="btn btn-outline btn-full" onclick="openFullRestore()">Restore existing full JSON backup</button><button class="btn btn-outline btn-full" onclick="openCloudCenter()">Connect existing cloud workspace</button><p class="ws-muted">No sample tenants, buildings, invoices or cash balances are created. You can edit settings later.</p>`);
  document.getElementById('pm-start').onclick=()=>guarded(async()=>{
   const name=document.getElementById('pm-owner').value.trim(),blocks=document.getElementById('pm-buildings').value.split(',').map(x=>x.trim()).filter(Boolean),accounts=document.getElementById('pm-accounts').value.split(',').map(x=>x.trim()).filter(Boolean);
   const mode=document.getElementById('pm-rent-mode').value,day=Number(document.getElementById('pm-rent-day').value);if(!Number.isInteger(day)||day<1||day>28)throw Error('Rent due day must be 1 to 28');
@@ -1228,7 +1228,7 @@ function atomic(stores,work){
  // Keep the source write, accounting source projection, and journal corrections in one transaction.
  const syncAccounting=stores.some(st=>A4_STORES.includes(st));
  if(syncAccounting)stores=[...new Set([...stores,...A4_STORES,'settings'])];
- return new Promise((res,rej)=>{const tx=db.transaction(stores,'readwrite');let result,err;tx.oncomplete=()=>res(result);tx.onabort=()=>rej(err||tx.error||new Error('Transaction aborted'));tx.onerror=()=>{};const req=(r)=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const api={get:(st,id)=>req(tx.objectStore(st).get(id)),all:st=>req(tx.objectStore(st).getAll()),add:(st,d)=>req(tx.objectStore(st).add(d)),put:(st,d)=>req(tx.objectStore(st).put(d)),del:(st,id)=>req(tx.objectStore(st).delete(id)),clear:st=>req(tx.objectStore(st).clear())};Promise.resolve().then(()=>work(api)).then(async v=>{if(syncAccounting){await bkGuardSourceWrite(api);await a4AfterSourceWrite(api);}return v}).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){rej(e)}})});
+ return new Promise((res,rej)=>{const tx=db.transaction(stores,'readwrite');let result,err;tx.oncomplete=()=>{res(result);pcTrackWrite()};tx.onabort=()=>rej(err||tx.error||new Error('Transaction aborted'));tx.onerror=()=>{};const req=(r)=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const api={get:(st,id)=>req(tx.objectStore(st).get(id)),all:st=>req(tx.objectStore(st).getAll()),add:(st,d)=>req(tx.objectStore(st).add(d)),put:(st,d)=>req(tx.objectStore(st).put(d)),del:(st,id)=>req(tx.objectStore(st).delete(id)),clear:st=>req(tx.objectStore(st).clear())};Promise.resolve().then(()=>work(api)).then(async v=>{if(syncAccounting){await bkGuardSourceWrite(api);await a4AfterSourceWrite(api);}return v}).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){rej(e)}})});
 }
 let mutationBusy=false;
 async function guarded(task){if(mutationBusy){toast('Please wait for the current operation');return}mutationBusy=true;try{return await task()}catch(e){console.error(e);toast('⚠️ '+(e.message||'Operation failed'))}finally{mutationBusy=false}}
@@ -4537,6 +4537,7 @@ function backupLinkWarnings(records){
  return count;
 }
 function openFullRestore(){
+ if(pcBusy)return toast("Wait for cloud synchronization to finish.");pcPauseForRestore();
  openModal('Restore full JSON backup',`<p class="ws-muted">Choose the full JSON backup from your iPhone Files app, iCloud Drive or computer. It will be validated before any changes.</p>
  <div class="fg"><label class="fl" for="restore-full-file">Select backup file (.json)</label>
  <input type="file" class="fc" id="restore-full-file" onchange="restoreFullBackup(this)" style="width:100%;min-height:44px;font-size:16px"></div>
@@ -4566,7 +4567,7 @@ function replaceBackupAtomically(records,safetyRecords){
  return new Promise((resolve,reject)=>{
   const tx=db.transaction(BACKUP_STORES,'readwrite');let failure,remaining=BACKUP_STORES.length;
   const current={};
-  tx.oncomplete=()=>resolve();
+  tx.oncomplete=()=>{resolve();pcTrackWrite()};
   tx.onabort=()=>reject(failure||tx.error||new Error('Restore transaction aborted'));
   function abort(err){failure=err;try{tx.abort()}catch(_){reject(err)}}
   function watch(req){req.onerror=()=>{failure=req.error||new Error('Database write failed')};return req;}
@@ -6998,6 +6999,7 @@ async function init(){
   await initDB();
   try{await pmFirstRun()}catch(e){console.warn(e);toast("Setup could not open; existing data unchanged")}pmPWAInit();
   updateBuildingBar();
+  pcInit();
   await bkRunAuto();renderDash();
   let countdownDay=localDate();
   const updateCountdown=()=>{const now=localDate();if(now!==countdownDay){countdownDay=now;refresh();scheduleNotifications().catch(console.warn)}bkRunAuto().catch(console.warn)};
@@ -7040,6 +7042,7 @@ const wsRoutes=[
  ['Renewals due','Tenants · sort by agreement end','expiry expired leases agreement','wsOpenRenewals()'],
  ['Move-out history','Tenants · settlement reports and refunds','vacated pdf deposit refund print share','viewMoveOutHistory()'],
  ['Download full backup','Data · all buildings and documents (JSON)','download export data json transfer','exportFullBackup()'],
+ ['Cloud workspace','Cloud · sign in and synchronize','cloud supabase login sync backup','openCloudCenter()'],
  ['Restore full backup','Data · import a full JSON backup','restore import data json transfer','openFullRestore()'],
  ['Backup & Restore Settings','Data · reminder and backup history','backup schedule history','openBackupSettings()'],
  ['Maintenance requests','Operations · view and update requests','complaints repair tasks','viewMaintenance()'],
@@ -7086,6 +7089,7 @@ async function renderDash(){
  document.getElementById('pm-owner-title').textContent=society;document.getElementById('hdr-sub').textContent=label+' · '+society;
  document.getElementById('dash-content').innerHTML=`
  <div class="f3-intro"><div><h2>Overview</h2><p>${esc(wsPeriod(mk))} · ${esc(society)}</p></div><button class="btn btn-outline" onclick="openBuildingPicker()">${esc(label)} ▾</button></div>
+ <button class="btn btn-outline btn-full" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;text-align:left" onclick="openCloudCenter()"><span>☁️ Cloud workspace<br><small class="ws-muted" id="pc-dash-status">${esc(pcStatusText)}</small></span><span>›</span></button>
  <section class="f3-hero"><div class="f3-hero-row"><div><p>Rent received · current collection month</p><div class="f3-hero-number">${wsMoney(t.rentCash)}</div><small>${wsMoney(t.invoiced)} invoiced</small></div><button class="btn" onclick="wsDueBilling()">Billing →</button></div>
  <div class="f3-progress" role="progressbar" aria-label="Rent settled by cash and deposit" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(cashpct+creditpct)}"><div class="cash" style="width:${cashpct}%"></div><div class="credit" style="width:${creditpct}%"></div></div>
  <div class="f3-hero-row"><small>Cash ${Math.round(cashpct)}% · Rent adjusted from deposit ${wsMoney(t.depositCredit)}</small><small>${wsMoney(t.outstanding)} outstanding</small></div></section>
@@ -7109,7 +7113,7 @@ async function renderDash(){
  ${!arrears.length&&!renewals.length?'<p>No overdue rent or upcoming renewals in this view.</p>':''}
  <button class="btn btn-ghost" onclick="openFinanceIntegrity()">Check financial integrity</button></section></div>
  ${v.flats.length?'':'<div class="f3-panel"><h3>No flats yet</h3><p>Add a flat or restore your existing JSON backup.</p><button class="btn btn-primary" onclick="openFlatForm()">Add flat</button> <button class="btn btn-outline" onclick="openFullRestore()">Restore backup</button></div>'}
- <div class="f3-foot">Property Manager 5.9.2 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
+ <div class="f3-foot">Property Manager 6.0.0 · ASAP Automations<br>Local-first database · Backup before changing devices</div>`;
 }
 function openNoticeList(){gotoTab('tenants');document.getElementById('ten-status').value='notice';renderTenants()}
 function wsRenewDays(value){const days=Number(value);return Number.isInteger(days)&&days>=0&&days<=3650?days:60}
@@ -7615,7 +7619,7 @@ async function openPhase58Exceptions(month=f3FinanceMonth()){
 // All relevant stores are locked in the same transaction; only settings/audit are written.
 // Avoid triggering source-accounting migrations for a non-posting reconciliation.
 function pmBankTx(work){
- return new Promise((resolve,reject)=>{const tx=db.transaction([...A4_STORES,'settings','auditLog'],'readwrite');let result,err;const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const a={all:s=>req(tx.objectStore(s).getAll()),put:(s,r)=>req(tx.objectStore(s).put(r)),add:(s,r)=>req(tx.objectStore(s).add(r))};tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(err||tx.error||Error('Bank review transaction failed'));tx.onerror=()=>{};Promise.resolve().then(()=>work(a)).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){reject(e)}})});
+ return new Promise((resolve,reject)=>{const tx=db.transaction([...A4_STORES,'settings','auditLog'],'readwrite');let result,err;const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const a={all:s=>req(tx.objectStore(s).getAll()),put:(s,r)=>req(tx.objectStore(s).put(r)),add:(s,r)=>req(tx.objectStore(s).add(r))};tx.oncomplete=()=>{resolve(result);pcTrackWrite()};tx.onabort=()=>reject(err||tx.error||Error('Bank review transaction failed'));tx.onerror=()=>{};Promise.resolve().then(()=>work(a)).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){reject(e)}})});
 }
 async function pmBankChange(account,month,action,input){
  const key=pmBankKey(account,month);
@@ -8772,6 +8776,215 @@ async function bkCashForm(id,refund){
  openModal(refund?'Record token refund':'Record security deposit receipt',`<p class="ws-muted">${esc(b.name)} · ${refund?'Record actual refund paid':'Remaining agreed deposit to collect'}: ${wsMoney(amount)}</p><div class="fg"><label class="fl">Amount (₹)</label><input class="fc" id="bk-cash-amount" type="number" inputmode="decimal" min=".01" step=".01" max="${amount}" value="${amount}" ${refund?'readonly':''}></div><div class="frow"><div class="fg"><label class="fl">Date</label><input class="fc" id="bk-cash-date" type="date" max="${localDate()}" value="${localDate()}"></div><div class="fg"><label class="fl">Account</label><select class="fc" id="bk-cash-account">${bkAccountOptions(accounts,b.tokenAccount)}</select></div></div><div class="fg"><label class="fl">Reference (optional)</label><input class="fc" id="bk-cash-reference"></div><label class="f3-check"><input type="checkbox" id="bk-cash-confirm"> I verify this money was actually ${refund?'paid':'received'} and not already recorded.</label><button class="btn btn-primary btn-full" id="bk-cash-save">Save transaction</button>`);
  document.getElementById('bk-cash-save').onclick=()=>guarded(async()=>{const input={amount:document.getElementById('bk-cash-amount').value,date:document.getElementById('bk-cash-date').value,account:document.getElementById('bk-cash-account').value,reference:document.getElementById('bk-cash-reference').value,confirmed:document.getElementById('bk-cash-confirm').checked};await (refund?bkRefund(id,input,JSON.stringify(b)):bkReceiveDeposit(id,input,JSON.stringify(b)));toast(refund?'Token refund recorded':'Deposit receipt recorded');bkRefresh();viewBooking(id)});
 }
+
+// Property Manager 6.0. Optional Supabase snapshot synchronization. No credentials are
+// in the HTML, backup records, service worker cache or persistent session storage.
+const PM_CLOUD_KEY='pm_cloud_binding_v1',PM_CLOUD_LIMIT=256*1024*1024,PM_CLOUD_CHUNK_CHARS=1048576,PM_CLOUD_DIRTY_KEY='pm_cloud_dirty_v1';
+let pcSession=null,pcRefreshPromise=null,pcBusy=false,pcTimer=null,pcStatusText='Local only',pcLastError='';
+function pcConfig(url,key){
+ url=String(url||'').trim().replace(/\/$/,'');key=String(key||'').trim();
+ if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url))throw Error('Enter the HTTPS Supabase project URL (*.supabase.co).');
+ if(!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)){
+  try{const parts=key.split('.');if(parts.length!==3||JSON.parse(atob(parts[1].replace(/-/g,'+').replace(/_/g,'/'))).role!=='anon')throw Error()}catch(_){throw Error('Use only the publishable key or legacy anon key. Never use a secret/service-role key.')}
+ }
+ return {url,key};
+}
+function pcMeta(){const raw=localStorage.getItem(PM_CLOUD_KEY);if(!raw)return null;let m;try{m=JSON.parse(raw);pcConfig(m.url,m.key);if(typeof m.owner!=='string'||!Number.isSafeInteger(m.revision)||m.revision<1||!/^([0-9a-f]{64})$/.test(m.baseHash)||typeof m.paused!=='boolean')throw Error()}catch(_){throw Error('Cloud connection metadata is invalid. Do not overwrite remote data; export a local backup first.')}return m;}
+function pcSameIdentity(m,s){return !!m&&!!s&&m.url===s.url&&m.owner===s.owner;}
+function pcStamp(){try{return localStorage.getItem(PM_CLOUD_DIRTY_KEY)||''}catch(_){return null}}
+function pcTrackWrite(){try{localStorage.setItem(PM_CLOUD_DIRTY_KEY,Date.now()+'-'+Math.random().toString(36).slice(2));}catch(_){}pcSchedule()}
+function pcSaveMeta(revision,baseHash,paused=false,stamp=pcStamp()){if(!pcSession)throw Error('Sign in first.');const m={url:pcSession.url,key:pcSession.key,owner:pcSession.owner,revision,baseHash,paused,stamp};localStorage.setItem(PM_CLOUD_KEY,JSON.stringify(m));pcSession.verifiedStamp=stamp;return m;}
+function pcSetStatus(status,error=''){pcStatusText=status;pcLastError=error;pcPaint();}
+function pcPaint(){for(const id of ['pc-status','pc-dash-status','pc-screen-status']){const el=document.getElementById(id);if(el)el.textContent=pcStatusText+(pcLastError?' · '+pcLastError:'')}}
+function pcCanon(x){if(x===null||typeof x!=='object')return x;if(Array.isArray(x))return x.map(pcCanon);return Object.fromEntries(Object.keys(x).sort().map(k=>[k,pcCanon(x[k])]));}
+async function pcSHA(text){if(!globalThis.crypto?.subtle)throw Error('Cloud mode requires a secure HTTPS browser.');const a=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(a)].map(b=>b.toString(16).padStart(2,'0')).join('');}
+// Chunk large JSON stores without resending unchanged documents. Each group is an
+// array of records, cut only along valid UTF-16 boundaries, with a SHA-256 for each part.
+async function pcSnapshot(records,keep=false){
+ validateBackup({format:'TMS-Full-Backup',version:1,records});
+ const manifest={format:'PM-Chunked-Snapshot',version:1,stores:{}},chunks=new Map();let bytes=0,count=0;
+ for(const st of BACKUP_STORES){
+  manifest.stores[st]=[];const step=['maintenance','documents'].includes(st)?1:50;
+  const rows=[...records[st]].sort((a,b)=>st==='settings'?(a.key<b.key?-1:a.key>b.key?1:0):a.id-b.id);
+  for(let i=0;i<rows.length;i+=step){
+   const serialized=JSON.stringify(pcCanon(rows.slice(i,i+step))),parts=[];
+   for(let pos=0;pos<serialized.length;){
+    let end=Math.min(serialized.length,pos+PM_CLOUD_CHUNK_CHARS);
+    if(end<serialized.length&&/[\uD800-\uDBFF]/.test(serialized[end-1]))end--;
+    const text=serialized.slice(pos,end),buf=new TextEncoder().encode(text);bytes+=buf.length;count++;
+    if(bytes>PM_CLOUD_LIMIT||count>2048)throw Error('Snapshot exceeds the 256 MiB / 2048 chunk limit. Local data is retained.');
+    const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].map(b=>b.toString(16).padStart(2,'0')).join('');
+    parts.push(hash);if(keep&&!chunks.has(hash))chunks.set(hash,text);pos=end;
+   }
+   manifest.stores[st].push(parts);
+  }
+ }
+ const payload=JSON.stringify(manifest);return {payload,digest:await pcSHA(payload),chunks,bytes,count};
+}
+async function pcHash(records){return (await pcSnapshot(records)).digest}
+function pcManifest(text){
+ if(typeof text!=='string'||text.length>1048576)throw Error('Invalid cloud manifest.');
+ const m=JSON.parse(text);if(m.format!=='PM-Chunked-Snapshot'||m.version!==1||!m.stores||Object.keys(m.stores).length!==BACKUP_STORES.length)throw Error('Unsupported cloud manifest.');
+ let count=0;for(const st of BACKUP_STORES){const groups=m.stores[st];if(!Array.isArray(groups))throw Error('Incomplete cloud manifest.');for(const group of groups){if(!Array.isArray(group)||!group.length||group.some(h=>typeof h!=='string'||!(/^[a-f0-9]{64}$/.test(h))))throw Error('Invalid cloud manifest chunk.');count+=group.length;}}
+ if(count>2048)throw Error('Too many cloud chunks.');return m;
+}
+async function pcParallel(items,work,limit=4){let i=0,failure=null;async function next(){while(i<items.length&&!failure){const n=i++;try{await work(items[n],n)}catch(e){failure=e}}}await Promise.all(Array.from({length:Math.min(items.length,limit)},next));if(failure)throw failure}
+function pcHead(h){if(!h||h.protocol!==1||!Number.isSafeInteger(h.revision)||h.revision<0||(h.revision===0?h.digest!==null:!(/^[a-f0-9]{64}$/.test(h.digest||''))))throw Error('Unexpected cloud protocol response. Check the server migration.');return h;}
+function pcPlan(meta,localHash,remoteRevision){
+ if(!meta)return 'attach';
+ if(remoteRevision<meta.revision)return 'conflict';
+ if(remoteRevision===meta.revision)return localHash===meta.baseHash?'same':'push';
+ return localHash===meta.baseHash?'pull':'conflict';
+}
+async function pcFetch(url,config,body,token=null){
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),25000);
+ try{
+  const r=await fetch(config.url+url,{method:'POST',headers:{'Content-Type':'application/json','apikey':config.key,...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:ctrl.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+  if(!r.ok){const e=Error(r.status===401?'Cloud sign-in expired or invalid.':r.status===403?'Cloud access denied.':r.status===404?'Cloud RPC not found. Install the supplied database migration.':r.status===429?'Cloud rate limit. Try again later.':'Cloud request failed (HTTP '+r.status+'). Local data is retained.');e.status=r.status;throw e}
+  return await r.json();
+ }catch(e){if(e.name==='AbortError')throw Error('Cloud request timed out. No success assumed; retry to verify.');throw e}
+ finally{clearTimeout(timer)}
+}
+function pcAuth(config,data){if(!data?.access_token||!data?.refresh_token||typeof data.user?.id!=='string')throw Error('Authentication response was incomplete.');return {...config,owner:data.user.id,email:data.user.email||'',access:data.access_token,refresh:data.refresh_token,expires:Date.now()+Math.max(0,Number(data.expires_in)||0)*1000};}
+async function pcLogin(config,email,password){if(!globalThis.isSecureContext)throw Error('Open the app over HTTPS before using cloud login.');const data=await pcFetch('/auth/v1/token?grant_type=password',config,{email,password});const s=pcAuth(config,data),m=pcMeta();if(m&&!pcSameIdentity(m,s))throw Error('This browser is bound to another cloud workspace. Sign in to the original account or disconnect after a safety backup.');pcSession=s;}
+async function pcRefresh(){
+ if(pcRefreshPromise)return pcRefreshPromise;
+ const s=pcSession;if(!s)throw Error('Sign in first.');
+ pcRefreshPromise=(async()=>{try{const data=await pcFetch('/auth/v1/token?grant_type=refresh_token',s,{refresh_token:s.refresh});const next=pcAuth({url:s.url,key:s.key},data);if(next.owner!==s.owner)throw Error('Session identity changed.');pcSession={...next,verifiedStamp:s.verifiedStamp};}catch(e){pcSession=null;pcSetStatus('Sign-in required','Local data retained');throw e}})();
+ try{return await pcRefreshPromise}finally{pcRefreshPromise=null}
+}
+async function pcRPC(name,params={}){
+ if(!pcSession)throw Error('Sign in first.');
+ if(pcSession.expires<Date.now()+60000)await pcRefresh();
+ const token=pcSession.access;
+ try{return await pcFetch('/rest/v1/rpc/'+name,pcSession,params,token)}
+ catch(e){if(e.status!==401)throw e;if(pcSession?.access===token)await pcRefresh();if(!pcSession)throw Error('Sign in again.');return pcFetch('/rest/v1/rpc/'+name,pcSession,params,pcSession.access)}
+}
+async function pcGetHead(){return pcHead(await pcRPC('pm_cloud_head'))}
+async function pcRead(revision,cached=null){
+ const x=pcHead(await pcRPC('pm_cloud_read',{p_revision:revision}));if(x.revision!==revision||typeof x.payload!=='string'||await pcSHA(x.payload)!==x.digest)throw Error('Cloud manifest integrity check failed. Local data unchanged.');
+ const m=pcManifest(x.payload),all=[...new Set(BACKUP_STORES.flatMap(st=>m.stores[st].flat()))],chunks=new Map();
+ for(const h of all)if(cached?.chunks.has(h))chunks.set(h,cached.chunks.get(h));
+ const missing=all.filter(h=>!chunks.has(h));let bytes=0;
+ for(const txt of chunks.values())bytes+=new TextEncoder().encode(txt).length;
+ await pcParallel(missing,async(h,i)=>{const data=await pcRPC('pm_cloud_chunk',{p_digest:h});if(data?.digest!==h||typeof data.payload!=='string'||await pcSHA(data.payload)!==h)throw Error('Cloud chunk integrity check failed. Local data unchanged.');bytes+=new TextEncoder().encode(data.payload).length;if(bytes>PM_CLOUD_LIMIT)throw Error('Cloud snapshot exceeds this version’s size limit.');chunks.set(h,data.payload);pcSetStatus('Downloading cloud data · '+chunks.size+'/'+all.length+' chunks')});
+ const records={};let total=0;
+ for(const st of BACKUP_STORES){records[st]=[];for(const group of m.stores[st]){const list=group.map(h=>chunks.get(h));total+=list.reduce((n,v)=>n+new TextEncoder().encode(v).length,0);if(total>PM_CLOUD_LIMIT)throw Error('Cloud snapshot exceeds size limit.');const rows=JSON.parse(list.join(''));if(!Array.isArray(rows))throw Error('Invalid cloud store group.');for(const row of rows)records[st].push(row)}}
+ validateBackup({format:'TMS-Full-Backup',version:1,records});return {...x,records,baseHash:x.digest};
+}
+async function pcCommit(expected,records,prepared=null){
+ const data=prepared||await pcSnapshot(records,true),hashes=[...data.chunks.keys()];
+ const missing=await pcRPC('pm_cloud_missing',{p_digests:hashes});
+ if(!Array.isArray(missing)||new Set(missing).size!==missing.length||missing.some(h=>!data.chunks.has(h)))throw Error('Unexpected cloud chunk response.');
+ let uploaded=0;await pcParallel(missing,async h=>{const result=await pcRPC('pm_cloud_put_chunk',{p_digest:h,p_payload:data.chunks.get(h)});if(result?.ok!==true||result.digest!==h)throw Error('Chunk upload not verified. Retry sync.');pcSetStatus('Uploading changes · '+(++uploaded)+'/'+missing.length+' chunks')});
+ const head=pcHead(await pcRPC('pm_cloud_commit',{p_expected:expected,p_payload:data.payload,p_digest:data.digest}));
+ if(head.ok!==true)return {conflict:true,head};
+ if(head.digest!==data.digest||head.revision<1||head.revision<expected||head.revision>expected+1)throw Error('Cloud commit could not be verified. Check synchronization before retrying.');
+ return {conflict:false,head,baseHash:data.digest};
+}
+async function pcExclusive(work){
+ if(pcBusy)throw Error('Cloud action already in progress.');
+ if(!navigator.locks?.request)throw Error('This browser does not support the cross-tab lock required for safe cloud synchronization. Local mode remains available.');
+ pcBusy=true;try{return await navigator.locks.request('property-manager-cloud-sync-v1',{ifAvailable:true},async lock=>{if(!lock)throw Error('Another tab is synchronizing. Retry shortly.');return work()})}finally{pcBusy=false}
+}
+function pcIdle(){return !mutationBusy&&!fullRestoreRunning&&!document.hidden&&(!document.getElementById('pin-lock')||document.getElementById('pin-lock').classList.contains('hidden'))}
+function pcModalOpen(){return !!document.getElementById('modal')?.classList.contains('open')}
+async function pcApplyRemote(remote,expected){
+ // Guard all local stores against writes that occurred while the network was in flight.
+ if(!pcIdle())throw Error('Local operation in progress. Try synchronization again.');
+ mutationBusy=fullRestoreRunning=true;
+ try{await replaceBackupAtomically(remote.records,expected);pcSaveMeta(remote.revision,remote.baseHash);}
+ finally{mutationBusy=fullRestoreRunning=false;}
+ activeBuilding='All';updateBuildingBar();if(typeof refresh==='function')refresh();
+}
+async function pcSyncCore({manual=false}={}){
+ const m=pcMeta();if(!pcSameIdentity(m,pcSession)){pcSetStatus('Connect cloud workspace');return 'attach'}
+ if(m.paused){pcSetStatus('Sync paused');return 'paused'}
+ if(!pcIdle()||(!manual&&pcModalOpen()))return 'busy';
+ if(navigator.onLine===false){pcSetStatus('Offline · changes kept locally');return 'offline'}
+ pcSetStatus('Checking cloud…');const head=await pcGetHead(),stamp=pcStamp();
+ if(head.revision===m.revision&&head.digest!==m.baseHash){pcSetStatus('Cloud revision integrity mismatch · review required');return 'conflict'}
+ if(!manual&&stamp!==null&&pcSession.verifiedStamp===stamp&&m.stamp===stamp&&head.revision===m.revision){pcSetStatus('Synced · revision '+m.revision);return 'same'}
+ const records=await readBackupSnapshot(),prepared=await pcSnapshot(records,true),hash=prepared.digest,plan=pcPlan(m,hash,head.revision);
+ if(plan==='same'){pcSaveMeta(m.revision,hash,false,stamp);pcSetStatus('Synced · revision '+m.revision);return 'same'}
+ if(plan==='push'){
+  if(!pcIdle()||(!manual&&pcModalOpen()))return 'busy';
+  const result=await pcCommit(m.revision,records,prepared);
+  if(result.conflict){pcSetStatus('Conflict · review required');return 'conflict'}
+  pcSaveMeta(result.head.revision,result.baseHash,false,stamp);pcSetStatus('Synced · revision '+result.head.revision);return 'push'
+ }
+ if(head.revision<=0||head.revision<m.revision){pcSetStatus('Cloud history mismatch · review required');return 'conflict'}
+ const remote=await pcRead(head.revision,prepared);
+ if(remote.baseHash===hash){pcSaveMeta(remote.revision,hash,false,stamp);pcSetStatus('Synced · revision '+remote.revision);return 'same'}
+ if(plan==='pull'){
+  if(!pcIdle()||(!manual&&pcModalOpen())){pcSetStatus('Cloud update available');return 'busy'}
+  await pcApplyRemote(remote,records);pcSetStatus('Synced · revision '+remote.revision);return 'pull'
+ }
+ pcSetStatus('Conflict · review required');return 'conflict';
+}
+async function pcSync(manual=false){try{return await pcExclusive(()=>pcSyncCore({manual}))}catch(e){pcSetStatus(pcSession?'Sync needs attention':'Sign-in required',e.message||'Cloud unavailable');return 'error'}}
+function pcSchedule(delay=1500){if(!pcSession||pcBusy)return;clearTimeout(pcTimer);pcTimer=setTimeout(()=>pcSync(false),delay)}
+function pcInit(){
+ try{const m=pcMeta();pcSetStatus(m?'Sign in to resume cloud sync':'Local only')}catch(e){pcSetStatus('Sync needs attention',e.message)}
+ setInterval(()=>{if(pcSession&&pcIdle()&&!pcModalOpen())pcSchedule(10)},30000);
+ window.addEventListener('online',()=>pcSchedule());window.addEventListener('offline',()=>{if(pcSession)pcSetStatus('Offline · changes kept locally')});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)pcSchedule()});
+}
+function pcPauseForRestore(){try{const m=pcMeta();if(m&&!m.paused){localStorage.setItem(PM_CLOUD_KEY,JSON.stringify({...m,paused:true}));pcSetStatus('Sync paused · local restore');}}catch(e){pcSetStatus('Sync needs attention',e.message)}}
+function pcCounts(a,b){return '<div class="rtable"><table><thead><tr><th>Record type</th><th>Device</th><th>Cloud</th></tr></thead><tbody>'+BACKUP_STORES.map(st=>'<tr><td>'+esc(BACKUP_LABELS[st])+'</td><td>'+a[st].length+'</td><td>'+(b?b[st].length:'—')+'</td></tr>').join('')+'</tbody></table></div>'}
+function pcDownloadLink(id,payload,filename){const el=document.getElementById(id);el.href=backupObjectURL(payload);el.download=filename}
+async function openCloudCenter(){
+ let m=null;try{m=pcMeta()}catch(e){return openModal('Cloud workspace','<p class="ws-warning">'+esc(e.message)+'</p><button class="btn btn-outline btn-full" onclick="exportFullBackup()">Download local JSON</button>')}
+ if(!pcSession){
+  openModal('Cloud workspace',`<p class="ws-muted">Optional connected mode · secure cloud authentication and owner-only database. Your current offline data stays intact.</p><p class="ws-warning">Cloud mode requires your own Supabase project configured with the supplied SQL migration. Only connect on a trusted personal device. Local records remain readable on that device and are not encrypted by the cloud login.</p><form id="pc-login-form"><div class="fg"><label class="fl">Supabase project URL</label><input class="fc" id="pc-url" type="url" required value="${esc(m?.url||'')}" placeholder="https://your-project.supabase.co" autocomplete="off" ${m?'readonly':''}></div><div class="fg"><label class="fl">Public / publishable key</label><input class="fc" id="pc-key" required value="${esc(m?.key||'')}" autocomplete="off" ${m?'readonly':''}></div><div class="fg"><label class="fl">Account email</label><input class="fc" id="pc-email" type="email" required autocomplete="username"></div><div class="fg"><label class="fl">Password</label><input class="fc" id="pc-password" type="password" required autocomplete="current-password"></div><p class="ws-error" id="pc-error" role="alert"></p><button class="btn btn-primary btn-full" id="pc-login">Sign in securely</button></form>${m?'<button class="btn btn-outline btn-full" onclick="pcForgetReview()">Disconnect this device</button>':''}<button class="btn btn-ghost btn-full" onclick="exportFullBackup()">Download local JSON backup</button><p class="ws-muted">Passwords and session tokens are not stored by this app. Sign in again after closing or reloading the app.</p>`);
+  const form=document.getElementById('pc-login-form'),btn=document.getElementById('pc-login'),error=document.getElementById('pc-error');
+  form.onsubmit=async event=>{event.preventDefault();if(pcBusy||!form.reportValidity())return;btn.disabled=true;error.textContent='';try{const c=pcConfig(document.getElementById('pc-url').value,document.getElementById('pc-key').value),email=document.getElementById('pc-email').value.trim(),pass=document.getElementById('pc-password');const password=pass.value;pass.value='';await pcExclusive(()=>pcLogin(c,email,password));pcSetStatus('Signed in · review workspace');if(!pcMeta())await pcReview();else await openCloudCenter();}catch(e){error.textContent=e.message;pcSetStatus('Cloud login needs attention')}finally{btn.disabled=false}};
+  return;
+ }
+ openModal('Cloud workspace',`<div class="f3-panel"><h3>${esc(pcSession.email||'Owner account')}</h3><p id="pc-screen-status" role="status">${esc(pcStatusText)}</p><p class="ws-muted">${m?'Last synchronized cloud revision '+m.revision:'Not yet connected to this device'} · Owner access only</p></div><p class="ws-muted">Automatic sync while the app is open, unlocked and signed in. Offline changes are saved locally. Conflicts require a choice, not an automatic merge.</p>
+ ${!m?'<button class="btn btn-primary btn-full" onclick="pcReview()">Connect / review database</button>':`<button class="btn btn-primary btn-full" onclick="pcSyncFromUI()">${m.paused?'Resume & check synchronization':'Sync now'}</button><button class="btn btn-outline btn-full" onclick="pcReview()">Review local & cloud versions</button><button class="btn btn-outline btn-full" onclick="pcPauseFromUI()">Pause automatic sync</button>`}
+ <button class="btn btn-outline btn-full" onclick="pcHistory()">Cloud recovery checkpoints</button><button class="btn btn-outline btn-full" onclick="exportFullBackup()">Download local JSON backup</button><button class="btn btn-ghost btn-full" onclick="pcLogout()">Sign out of cloud</button><p class="ws-warning">Signing out stops cloud access; it does not erase or lock local device records. Cloud backups do not replace independent JSON exports.</p>`);
+ pcPaint();
+}
+async function pcSyncFromUI(){try{const m=pcMeta();if(m?.paused){localStorage.setItem(PM_CLOUD_KEY,JSON.stringify({...m,paused:false}));}const result=await pcSync(true);if(result==='conflict'||result==='attach')return pcReview();openCloudCenter()}catch(e){toast(e.message)}}
+function pcPauseFromUI(){if(pcBusy)return toast('Wait for synchronization to finish');pcPauseForRestore();pcSetStatus('Sync paused');openCloudCenter()}
+async function pcLogout(){if(pcBusy)return toast('Wait for synchronization to finish');const s=pcSession;pcSession=null;clearTimeout(pcTimer);pcSetStatus('Signed out · local data retained');if(s)try{await pcFetch('/auth/v1/logout?scope=local',s,{},s.access)}catch(_){}openCloudCenter()}
+async function pcReview(){
+ try{
+  const snap=await pcExclusive(async()=>{if(!pcSession)throw Error('Sign in first.');const m=pcMeta();if(m&&!pcSameIdentity(m,pcSession))throw Error('Workspace identity changed.');const stamp=pcStamp(),local=await readBackupSnapshot(),prepared=await pcSnapshot(local,true),localHash=prepared.digest,head=await pcGetHead(),remote=head.revision?await pcRead(head.revision,prepared):null;return {local,localHash,head,remote,meta:m,stamp}})
+  const same=!!snap.remote&&snap.remote.baseHash===snap.localHash,reset=!!snap.meta&&snap.head.revision<snap.meta.revision,remoteExists=!!snap.remote;
+  openModal('Review cloud connection',`<p class="ws-muted">Compare device and cloud before linking. Nothing is merged or deleted automatically.</p>${pcCounts(snap.local,snap.remote?.records)}<p>Cloud revision: <strong>${snap.head.revision||'Not initialized'}</strong></p>${reset?'<p class="ws-warning">Cloud history is older than this device. Publishing is disabled until the workspace is independently verified.</p>':same?'<p class="ws-muted">Both databases contain the same records.</p>':'<p class="ws-warning">If you choose a different database, the destination will be replaced as a complete snapshot. Save both recovery copies before continuing.</p>'}
+  <a class="btn btn-outline btn-full" id="pc-local-copy" href="#">Download device safety JSON</a>${remoteExists?'<a class="btn btn-outline btn-full" id="pc-remote-copy" href="#">Download cloud safety JSON</a>':''}
+  <label class="f3-check"><input type="checkbox" id="pc-confirm"> I have saved the applicable safety copies and approve this action. It includes all private tenant records and documents.</label>
+  ${same?'<button class="btn btn-primary btn-full" id="pc-link">Link identical copies</button>':!remoteExists&&!reset?'<button class="btn btn-primary btn-full" id="pc-publish">Publish device as first cloud database</button>':remoteExists?`<button class="btn btn-primary btn-full" id="pc-pull">Use cloud version on this device</button>${snap.meta&&!reset?'<button class="btn btn-outline btn-full" id="pc-publish">Replace cloud with this device version</button>':''}`:''}
+  <p class="ws-error" id="pc-review-error" role="alert"></p><button class="btn btn-ghost btn-full" onclick="openCloudCenter()">Back without changes</button>`);
+  let localDownloaded=false,remoteDownloaded=!remoteExists;
+  document.getElementById('pc-local-copy').onclick=()=>{pcDownloadLink('pc-local-copy',makeBackup(snap.local),backupFilename('TMS_cloud_device_safety'));localDownloaded=true};
+  if(remoteExists)document.getElementById('pc-remote-copy').onclick=()=>{pcDownloadLink('pc-remote-copy',makeBackup(snap.remote.records),backupFilename('TMS_cloud_remote_safety'));remoteDownloaded=true};
+  const commit=async action=>{
+   const error=document.getElementById('pc-review-error');if(!document.getElementById('pc-confirm').checked||!localDownloaded||!remoteDownloaded){error.textContent='Download and verify both applicable safety copies, then confirm.';return}
+   try{
+    await pcExclusive(async()=>{
+     if(!pcIdle()||!pcSession)throw Error('Finish local operations and sign in first.');
+     const currentMeta=pcMeta();if(currentMeta&&!pcSameIdentity(currentMeta,pcSession)||JSON.stringify(currentMeta)!==JSON.stringify(snap.meta))throw Error('Cloud binding changed; reopen review.');const now=await readBackupSnapshot();if(await pcHash(now)!==snap.localHash)throw Error('Device data changed. Reopen review and prepare fresh copies.');
+     const h=await pcGetHead();if(h.revision!==snap.head.revision||h.digest!==snap.head.digest)throw Error('Cloud changed. Reopen review.');
+     if(action==='link'){if(!same)throw Error('Versions are not identical');pcSaveMeta(h.revision,snap.localHash,false,snap.stamp)}
+     else if(action==='pull'){if(!snap.remote)throw Error('Cloud is empty');await pcApplyRemote(snap.remote,now)}
+     else{if(reset||remoteExists&&!snap.meta)throw Error('First connection cannot replace an existing cloud workspace.');const r=await pcCommit(h.revision,now);if(r.conflict)throw Error('Cloud changed during commit; re-open review.');pcSaveMeta(r.head.revision,r.baseHash,false,snap.stamp)}
+    });
+    pcSetStatus('Synced · revision '+pcMeta().revision);closeModal();toast('Cloud workspace connected');refresh();
+   }catch(e){error.textContent=e.message;pcSetStatus('Cloud review required',e.message)}
+  };
+  for(const [id,action] of [['pc-link','link'],['pc-pull','pull'],['pc-publish','publish']]){const el=document.getElementById(id);if(el)el.onclick=()=>commit(action)}
+ }catch(e){toast(e.message);pcSetStatus('Cloud review required',e.message)}
+}
+async function pcHistory(){
+ try{const rows=await pcExclusive(()=>pcRPC('pm_cloud_history'));if(!Array.isArray(rows))throw Error('Invalid history response.');
+ openModal('Cloud recovery checkpoints',`<p class="ws-muted">Each successful synchronization saves a version. The server keeps the latest 20 plus one per day for 30 days. Download any available checkpoint as a full JSON backup. Restoration is a separate, explicit operation.</p>${rows.map(r=>`<button class="ws-row" onclick="pcCheckpoint(${Number.isSafeInteger(r.revision)?r.revision:0})"><span><strong>Revision ${esc(r.revision)}</strong><small>${esc(new Date(r.updated_at).toLocaleString())} · ${esc((Number(r.bytes)/1024).toFixed(1))} KB</small></span><b>Download ›</b></button>`).join('')||'<p>No cloud versions yet.</p>'}<button class="btn btn-ghost btn-full" onclick="openCloudCenter()">Back</button>`)
+ }catch(e){toast(e.message)}
+}
+async function pcCheckpoint(revision){try{const r=await pcExclusive(async()=>pcRead(revision,await pcSnapshot(await readBackupSnapshot(),true)));openModal('Download cloud checkpoint',`<p>Revision ${r.revision} · integrity verified.</p><a class="btn btn-primary btn-full" id="pc-checkpoint-download">Download full JSON</a><button class="btn btn-ghost btn-full" onclick="pcHistory()">Back</button>`);pcDownloadLink('pc-checkpoint-download',makeBackup(r.records),backupFilename('TMS_cloud_revision_'+revision))}catch(e){toast(e.message)}}
+async function pcForgetReview(){if(pcSession||pcBusy)return toast('Sign out first.');try{const records=await readBackupSnapshot(),hash=await pcHash(records);openModal('Disconnect device',`<p class="ws-warning">This only forgets the connection on this device. Remote workspace and local records remain. Before connecting another account, ensure you do not publish the previous owner’s data.</p><a id="pc-forget-copy" class="btn btn-outline btn-full">Download safety JSON</a><label class="f3-check"><input type="checkbox" id="pc-forget-confirm"> I saved my safety backup and understand local data remains here.</label><button id="pc-forget" class="btn btn-red btn-full">Forget connection</button>`);pcDownloadLink('pc-forget-copy',makeBackup(records),backupFilename('TMS_before_disconnect'));let downloaded=false;document.getElementById('pc-forget-copy').onclick=()=>downloaded=true;document.getElementById('pc-forget').onclick=async()=>{try{if(!downloaded||!document.getElementById('pc-forget-confirm').checked)throw Error('Save the safety copy first.');await pcExclusive(async()=>{if(await pcHash(await readBackupSnapshot())!==hash)throw Error('Local records changed; reopen review.');localStorage.removeItem(PM_CLOUD_KEY)});pcSetStatus('Local only');openCloudCenter()}catch(e){toast(e.message)}}}catch(e){toast(e.message)}}
 
 window.addEventListener('unhandledrejection',e=>{console.error(e.reason);toast('⚠️ Operation failed. No success was confirmed.');});
 init().catch(e=>{console.error(e);toast('⚠️ Could not open database. Check browser storage.');});
