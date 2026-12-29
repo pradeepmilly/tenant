@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Property Manager">
-<title>Property Manager 5.8.3</title>
+<title>Property Manager 5.9.1</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/apple-touch-icon.png"><link rel="icon" href="./icons/icon-192.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -740,7 +740,7 @@ const XLSX=(()=>{
 })();
 
 // Application shell: install, offline cache, safe update / storage and first-run setup.
-const PM_VERSION='5.8.3';
+const PM_VERSION='5.9.1';
 let pmInstallPrompt=null,pmRegistration=null,pmReloadForUpdate=false,pmBootReady=false;
 const pmInstalled=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone);
 function pmCanServiceWorker(){return 'serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:'}
@@ -749,6 +749,7 @@ function pmPWAInit(){
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();pmInstallPrompt=e;pmStatus()});
  window.addEventListener('appinstalled',()=>{pmInstallPrompt=null;pmStatus();toast('App installed')});
  window.addEventListener('online',pmStatus);window.addEventListener('offline',pmStatus);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&db&&tab==='dash'&&!mutationBusy&&!document.getElementById('modal')?.classList.contains('open')&&!document.getElementById('cdialog')?.classList.contains('open'))renderDash().catch(console.warn)});
  if(pmCanServiceWorker()){
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(pmReloadForUpdate)location.reload();else pmStatus()});
   navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).then(reg=>{
@@ -774,7 +775,28 @@ async function openAppStorage(){
  <button class="btn btn-outline btn-full" onclick="exportFullBackup()">Download full JSON backup</button><button class="btn btn-outline btn-full" onclick="openFullRestore()">Restore full JSON backup</button><button class="btn btn-outline btn-full" onclick="pmUpdate()">${pmRegistration?.waiting?'Apply downloaded update':'Check for app update'}</button><button class="btn btn-ghost btn-full" onclick="pmLockNow()">Lock app now</button>`);
 }
 async function pmPersist(){try{if(!navigator.storage?.persist)throw Error('Not supported by this browser');const ok=await navigator.storage.persist();toast(ok?'Persistent storage granted; backups still required':'Browser did not grant persistent storage');openAppStorage()}catch(e){toast(e.message)}}
-async function pmUpdate(){if(!pmRegistration)return toast('Open the deployed HTTPS app to check updates');if(mutationBusy||fullRestoreRunning)return toast('Finish the current operation before updating');try{await pmRegistration.update();if(pmRegistration.waiting){showConfirm('Apply app update','Finish all unsaved forms and keep a backup. This reloads the app without clearing local records.',()=>{if(mutationBusy||fullRestoreRunning)return toast('Operation in progress');pmReloadForUpdate=true;pmRegistration.waiting?.postMessage({type:'ACTIVATE_UPDATE'})},'Update','↻')}else toast('No downloaded update is waiting')}catch(e){toast('Update check unavailable offline')}}
+let pmUpdateBusy=false;
+async function pmWaitForUpdate(reg,limit=12000){
+ const start=Date.now(),until=start+limit;while(!reg.waiting&&(reg.installing||Date.now()-start<750)&&Date.now()<until){
+  if(reg.installing?.state==='redundant')throw Error('Update installation failed. Retry when online.');
+  await new Promise(ok=>setTimeout(ok,250));
+ }
+ return reg.waiting||null;
+}
+async function pmUpdate(){
+ if(!pmRegistration)return toast('Open the deployed HTTPS app to check updates');
+ if(mutationBusy||fullRestoreRunning||pmUpdateBusy)return toast('Finish the current operation before updating');
+ if(!navigator.onLine&&!pmRegistration.waiting)return toast('Offline. Connect to check for updates.');
+ pmUpdateBusy=true;const reg=pmRegistration;
+ try{
+  toast(reg.waiting?'Update ready':'Checking for updates…');
+  if(!reg.waiting){await reg.update();if(reg.installing)toast('Downloading update…');}
+  const worker=await pmWaitForUpdate(reg);
+  if(worker){showConfirm('Apply app update','Finish all unsaved forms and keep a backup. This reloads the app without clearing local records.',()=>{if(mutationBusy||fullRestoreRunning)return toast('Operation in progress');if(!reg.waiting)return toast('Update state changed. Check again.');pmReloadForUpdate=true;reg.waiting.postMessage({type:'ACTIVATE_UPDATE'})},'Update','↻')}
+  else if(reg.installing)toast('Update still downloading. Check again shortly.');
+  else toast('No newer update detected for this deployment.');
+ }catch(e){toast('Update check failed: '+(e.message||'Try again online'))}finally{pmUpdateBusy=false;pmStatus()}
+}
 function pmLockNow(){if(!localStorage.getItem('tms_pin'))return openPinSettings();if(mutationBusy||fullRestoreRunning)return toast('Finish the current operation first');closeModal();checkPinOnLoad()}
 async function pmFirstRun(){
  const records=await readBackupSnapshot();
@@ -1170,7 +1192,7 @@ function normalizeBill(b,day=1){return {...b,rentStatus:statusFor(b,day),total:c
 function billKey(b){return `${b.flatId}|${esc(invoiceRentalMonth(b))}|${b.tenantId??('legacy:'+String(b.tenantName||'').trim().toLowerCase())}`}
 function sameInvoice(b,data){return billKey(b)===billKey(data)}
 function invoiceTenantName(b,tenants){return billOwner(b,tenants)?.name||b.tenantName||'Unassigned tenancy'}
-function rentForStay(rent,t,month){if(!validMonth(month)||!t||!occupies(t,month))return 0;const first=month+'-01',last=monthEnd(month);const start=t.moveIn&&t.moveIn>first?t.moveIn:first;const end=t.moveOutDate&&t.moveOutDate<last?t.moveOutDate:last;const days=(Date.parse(end)-Date.parse(start))/86400000+1;return money(Math.max(0,days)*money(rent)/Number(last.slice(-2)))}
+function rentForStay(rent,t,month){return pmRentParts(t,month,rent).total}
 function jsAttr(v){return esc(JSON.stringify(String(v))).replace(/'/g,'&#39;')}
 // Multi-store operations are committed as a unit, and resolve only after commit.
 function atomic(stores,work){
@@ -1527,7 +1549,7 @@ async function renderTenants(){
           <div style="margin-top:4px">${stBadge} ${noticeBadge(t)}${noticeInfo(t)?'<div class="ws-muted">Expected move-out: '+esc(noticeInfo(t).end)+'</div>':''}${booking?`<div class="ws-muted">Next tenant booked: ${esc(booking.name)} · ${esc(booking.moveIn)}</div>`:''}</div>
         </div>
         <div class="cright">
-          <div class="camt">₹${(parseFloat(t.rent)||0).toLocaleString('en-IN')}</div>
+          <div class="camt">₹${pmMonthlyRent(t).toLocaleString('en-IN')}</div>
           <div style="font-size:10px;color:var(--gray-400)">/month</div>
         </div>
       </div>
@@ -1576,21 +1598,22 @@ async function openTenantForm(data){
     </div>
     <div class="frow">
       <div class="fg"><label class="fl">Monthly Rent (₹)</label>
-        <input class="fc" id="tf-rent" type="number" value="${f.rent||''}" placeholder="auto from flat"></div>
+        <input class="fc" id="tf-rent" type="number" ${(pmRentChanges(f).length||pmRenewalHistory(f).some(r=>r.effectiveDate))?'readonly':''} value="${f.rent??''}" placeholder="auto from flat">
+        ${(pmRentChanges(f).length||pmRenewalHistory(f).some(r=>r.effectiveDate))?'<small class="ws-muted">Original rate. Current rate '+wsMoney(pmMonthlyRent(f))+'. Use Agreement renewal & rent history to change.</small>':f.id?'<small class="ws-muted">Correct initial rent only before billing. For a rent change, use Agreement renewal & rent history.</small>':''}</div>
       <div class="fg"><label class="fl">Deposit (₹)</label>
         <input class="fc" id="tf-deposit" type="number" ${f.bookingId!=null?'readonly':''} value="${f.deposit??''}" placeholder="30000"></div>
     </div>
     <div class="frow">
       <div class="fg"><label class="fl">Move-In Date</label>
-        <input class="fc" id="tf-movein" type="date" ${f.bookingId!=null?'readonly':''} value="${f.moveIn||localDate()}" oninput="calcEnd()"></div>
+        <input class="fc" id="tf-movein" type="date" ${f.bookingId!=null||pmRentChanges(f).length||pmRenewalHistory(f).length?'readonly':''} value="${f.moveIn||localDate()}" oninput="calcEnd()"></div>
       <div class="fg"><label class="fl">Agreement Duration</label>
-        <select class="fc" id="tf-dur" onchange="calcEnd()">
+        <select class="fc" id="tf-dur" ${pmRenewalHistory(f).length?'disabled':''} onchange="calcEnd()">
           ${['6 months','11 months','12 months','24 months'].map(x=>`<option ${f.agreementDur===x?'selected':''}>${x}</option>`).join('')}
         </select></div>
     </div>
     <div class="frow">
-      <div class="fg"><label class="fl">Agreement End (auto)</label>
-        <input class="fc" id="tf-end" type="date" value="${f.agreementEnd||''}"></div>
+      <div class="fg"><label class="fl">Agreement End ${pmRenewalHistory(f).length?'(renewed)':'(auto)'}</label>
+        <input class="fc" id="tf-end" type="date" ${pmRenewalHistory(f).length?'readonly':''} value="${f.agreementEnd||''}"></div>
       <div class="fg"><label class="fl">Notice Period</label>
         <select class="fc" id="tf-notice">
           ${['30 days','60 days','90 days'].map(x=>`<option ${f.noticePeriod===x?'selected':''}>${x}</option>`).join('')}
@@ -1678,8 +1701,13 @@ async function _doSaveTenant(flatId, name){
     if(tenants.some(t=>t.flatId===flatId&&!t.movedOut&&t.id!==currentId))throw new Error('Flat already occupied');
     let id=currentId,prev=null,updated;
     if(id){prev=await a.get('tenants',id);if(!prev||prev.movedOut||prev.flatId!==flatId)throw new Error('Tenancy no longer editable');updated={...prev,...data,id};
+    if((pmRentChanges(prev).length||pmRenewalHistory(prev).some(r=>r.effectiveDate))&&(money(updated.rent)!==money(prev.rent)||updated.moveIn!==prev.moveIn))throw Error('Use Agreement renewal & rent history to change scheduled rent; original rate and move-in are protected.');
+    if(pmRenewalHistory(prev).length&&(updated.agreementEnd!==prev.agreementEnd||updated.moveIn!==prev.moveIn||updated.agreementDur!==prev.agreementDur))throw Error('Use Agreement renewal & rent history for renewals; original tenancy dates are protected.');
     if(prev.bookingId!=null&&(money(updated.deposit)!==money(prev.deposit)||updated.moveIn!==prev.moveIn))throw Error('Use booking deposit receipts and original handover date for booked tenants.');
-    const bills=await a.all('billing'),p=activeDepositPosition(updated,tenants.map(t=>t.id===id?updated:t),bills);
+    const bills=await a.all('billing');
+    if(money(updated.rent)!==money(prev.rent)&&bills.some(b=>b.flatId===prev.flatId&&(billBelongs(b,prev,tenants)||!billOwner(b,tenants))))throw Error('Rent changes for a billed tenancy must use Agreement renewal & rent history. Existing invoices are protected.');
+    if(validDate(prev.agreementEnd)&&updated.agreementEnd>prev.agreementEnd)throw Error('Use Agreement renewal & rent history to extend the current agreement.');
+    const p=activeDepositPosition(updated,tenants.map(t=>t.id===id?updated:t),bills);
     const before=activeDepositPosition(prev,tenants,bills);
     if(p.problem||before.credits.some(c=>!p.credits.some(n=>n.billId===c.billId&&n.kind===c.kind&&n.amount===c.amount)))throw Error(p.problem||'Tenant edit would detach existing deposit credits.');
     if(updated.noticeGivenDate&&(updated.noticeGivenDate<updated.moveIn||updated.noticeGivenDate>localDate()))throw Error('Notice date must be within this tenancy.');
@@ -1741,7 +1769,7 @@ async function viewTenant(id){
   const days=end?Math.ceil((end-today)/86400000):null;
   openModal(`👤 ${t.name}`,`
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:14px">
-      <div class="scard"><div class="snum">₹${(parseFloat(t.rent)||0).toLocaleString('en-IN')}</div><div class="slbl">Monthly Rent</div></div>
+      <div class="scard"><div class="snum">₹${pmMonthlyRent(t).toLocaleString('en-IN')}</div><div class="slbl">Monthly Rent</div></div>
       <div class="scard"><div class="snum" style="font-size:14px">${fl?`${esc(fl.block)}-${esc(fl.flatNo)}`:'—'}</div><div class="slbl">Flat</div></div>
     </div>
     <div style="font-size:13px;color:var(--gray-600);line-height:1.9">
@@ -1757,7 +1785,7 @@ async function viewTenant(id){
       ${t.remarks?`📝 ${esc(t.remarks)}`:''}
     </div>
     <div style="margin-top:14px">
-      <button class="btn btn-outline btn-full" onclick="openTenantStatement('t:${t.id}')">Full financial statement →</button><div class="sh"><span class="st">Billing History</span><span style="font-size:12px;color:var(--green);font-weight:700">Paid: ₹${totalPaid.toLocaleString('en-IN')}</span></div>
+      <button class="btn btn-outline btn-full" onclick="openTenancyPlan(${t.id})">Agreement renewal & rent history →</button><button class="btn btn-outline btn-full" onclick="openTenantStatement('t:${t.id}')">Full financial statement →</button><div class="sh"><span class="st">Billing History</span><span style="font-size:12px;color:var(--green);font-weight:700">Paid: ₹${totalPaid.toLocaleString('en-IN')}</span></div>
       ${tBills.length===0?'<div style="color:var(--gray-400);font-size:13px;text-align:center;padding:12px">No billing records</div>':
         tBills.slice(0,8).map(b=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--gray-100)">
           <span style="font-size:13px;font-weight:700">${esc(b.month)}</span>
@@ -2101,9 +2129,10 @@ async function applyProratedRentToForm(flatId, fullRent){
   const rdueEl=document.getElementById('bf-rdue');
   if(rdueEl) rdueEl.value=rentDue;
   const noteEl=document.getElementById('bf-prorate-note');
-  if(noteEl) noteEl.innerHTML = ten&&rentDue!==(parseFloat(ten.rent??fullRent)||0)
-    ? `<div style="background:var(--teal-lt);border-radius:8px;padding:7px 11px;font-size:12px;color:var(--teal,#0d9488);font-weight:700;margin-bottom:6px">📐 Rent prorated — tenant moved in ${ten.moveIn} (full rent ₹${(parseFloat(fullRent)||0).toLocaleString('en-IN')})</div>`
-    : '';
+  const parts=ten?pmRentParts(ten,month,fullRent):null;
+  if(noteEl) noteEl.innerHTML=parts?.parts.length&&(parts.parts.length>1||parts.parts[0].days<parts.daysInMonth)
+    ? '<div style="background:var(--teal-lt);border-radius:8px;padding:7px 11px;font-size:12px;color:var(--teal);font-weight:700">Rent prorated: '+esc(pmRateBreakdownText(parts))+' · '+wsMoney(parts.total)+'</div>':'';
+
 }
 
 // Auto-fill water fields from water meter readings for selected flat + month
@@ -2180,7 +2209,7 @@ async function populateBillTenancies(){
  else if(options.length===1&&!existing)el.value=String(options[0].id);
  if(existing){el.value=existing.tenantId==null?'':String(existing.tenantId);el.disabled=true;}
 }
-async function onBillTenantChange(){if(editId)return;const el=document.getElementById('bf-tenant'),monthEl=document.getElementById('bf-month'),rentEl=document.getElementById('bf-rdue');if(!el||!monthEl||!rentEl)return;const id=Number(el.value),month=monthEl.value;await updateBillRentSchedule();const t=id?await g('tenants',id):null;if(document.getElementById('bf-tenant')!==el||Number(el.value)!==id||document.getElementById('bf-month')!==monthEl||monthEl.value!==month||editId)return;rentEl.value=t?rentForStay(t.rent,t,month):'';calcTotal();await showBillDuplicateWarning()}
+async function onBillTenantChange(){if(editId)return;const el=document.getElementById('bf-tenant'),monthEl=document.getElementById('bf-month'),rentEl=document.getElementById('bf-rdue');if(!el||!monthEl||!rentEl)return;const id=Number(el.value),month=monthEl.value;await updateBillRentSchedule();const t=id?await g('tenants',id):null;if(document.getElementById('bf-tenant')!==el||Number(el.value)!==id||document.getElementById('bf-month')!==monthEl||monthEl.value!==month||editId)return;rentEl.value=t?rentForStay(t.rent,t,month):'';const note=document.getElementById('bf-prorate-note'),parts=t?pmRentParts(t,month,t.rent):null;if(note)note.textContent=parts?.parts.length&&(parts.parts.length>1||parts.parts[0].days<parts.daysInMonth)?'Rent prorated: '+pmRateBreakdownText(parts)+' · '+wsMoney(parts.total):'';calcTotal();await showBillDuplicateWarning()}
 async function showBillDuplicateWarning(){
  const flatId=Number(document.getElementById('bf-flat')?.value),month=document.getElementById('bf-month')?.value,tenantId=Number(document.getElementById('bf-tenant')?.value),el=document.getElementById('bill-warn');
  if(!el||editId)return;const d=(await ga('billing')).find(b=>sameInvoice(b,{flatId,month,monthBasis:'rental',tenantId}));
@@ -2204,6 +2233,7 @@ async function saveBill(){
   const data={flatId,month,tenantId,tenantName:tenant?.name||'',account,rentDue,rentPaid,paidDate:rentPaid?paidDate:'',waterUnits:money(val('bf-wu')),waterRate:Number(val('bf-wr')||0),waterAmount:money(val('bf-wa')),waterStatus:document.getElementById('bf-wpaid').checked?'Paid':'Pending',elecUnits:money(val('bf-eu')),elecAmount:money(val('bf-ea')),elecStatus:document.getElementById('bf-epaid').checked?'Paid':'Pending',notes:val('bf-notes').trim(),updatedAt:new Date().toISOString()};
   await atomic(['billing','payments','auditLog','flats','tenants'],async a=>{
     const freshFlat=await a.get('flats',flatId),freshT=tenantId?await a.get('tenants',tenantId):null;if(!freshFlat||(tenantId&&(!freshT||freshT.flatId!==flatId||(!currentId&&!occupies(freshT,month)))))throw Error('Flat or tenancy changed; reopen invoice');
+    if(!currentId&&JSON.stringify(pmRentChanges(freshT))!==JSON.stringify(pmRentChanges(tenant)))throw Error('Scheduled rent changed. Reopen invoice.');
     const bills=await a.all('billing'),prev=currentId?await a.get('billing',currentId):null;
     if(currentId&&(!prev||prev.flatId!==flatId||prev.month!==month||((prev.tenantId??null)!==tenantId)))throw new Error('Invoice identity changed; reopen it');
     if(bills.some(b=>b.id!==currentId&&(sameInvoice(b,{...data,monthBasis:prev?(isCollectionBasis(prev)?'collection':'rental'):'rental',rentCollectionMode:prev?invoiceRentMode(prev):undefined})||(!prev&&b.flatId===flatId&&invoiceRentalMonth(b)===month&&(!b.tenantId||wsNorm(b.tenantName)===wsNorm(data.tenantName))))))throw new Error('An invoice already exists for this tenancy and month');
@@ -2386,8 +2416,8 @@ async function doExpiryWA(){
     const days=Math.ceil((end-today)/86400000);
     const ph=cleanPhone(t.phone,cc);
     const msg=days<0?
-      `Dear ${t.name},\n\n⚠ *URGENT: Agreement Expired*\n────────────────────\nFlat         : *${fl?fl.block+' — '+fl.flatNo:''}*\nExpired On : *${esc(t.agreementEnd)}*\nDays Overdue: *${Math.abs(days)} days*\nRent         : *₹${(parseFloat(t.rent)||0).toLocaleString('en-IN')}*\n────────────────────\nPlease contact us immediately.\n\n${society}`:
-      `Dear ${t.name},\n\n📋 *Agreement Renewal Reminder*\n────────────────────\nFlat       : *${fl?fl.block+' — '+fl.flatNo:''}*\nEnds On  : *${esc(t.agreementEnd)}*\nDays Left : *${days} days*\nRent       : *₹${(parseFloat(t.rent)||0).toLocaleString('en-IN')}*\n────────────────────\nPlease contact us to discuss renewal.\n\n${society}`;
+      `Dear ${t.name},\n\n⚠ *URGENT: Agreement Expired*\n────────────────────\nFlat         : *${fl?fl.block+' — '+fl.flatNo:''}*\nExpired On : *${esc(t.agreementEnd)}*\nDays Overdue: *${Math.abs(days)} days*\nRent         : *₹${pmMonthlyRent(t).toLocaleString('en-IN')}*\n────────────────────\nPlease contact us immediately.\n\n${society}`:
+      `Dear ${t.name},\n\n📋 *Agreement Renewal Reminder*\n────────────────────\nFlat       : *${fl?fl.block+' — '+fl.flatNo:''}*\nEnds On  : *${esc(t.agreementEnd)}*\nDays Left : *${days} days*\nRent       : *₹${pmMonthlyRent(t).toLocaleString('en-IN')}*\n────────────────────\nPlease contact us to discuss renewal.\n\n${society}`;
     queue.push({name:t.name,flat:fl?fl.block+' — '+fl.flatNo:'',phone:t.phone,extra:days<0?'❌ Expired':'⏰ '+days+'d left',url:`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`});
   }
   openWAQueue(queue,noPh,'📋 Renewal Alerts');
@@ -2874,7 +2904,7 @@ async function exportExcel(){
     'Phone':t.phone||'',
     'Email':t.email||'',
     'Persons':t.persons||0,
-    'Rent (₹)':t.rent||0,
+    'Rent (₹)':pmMonthlyRent(t),
     'Deposit (₹)':t.deposit||0,
     'Move-In':t.moveIn||'',
     'Agreement Duration':t.agreementDur||'',
@@ -4456,6 +4486,7 @@ function validateBackup(p){
    if(st==='settings'&&!Object.prototype.hasOwnProperty.call(row,'value'))throw new Error('Setting without a value.');
    if(st==='flats'&&(typeof row.block!=='string'||!['string','number'].includes(typeof row.flatNo)))throw new Error('Invalid flat record.');
    if(st==='tenants'&&typeof row.name!=='string')throw new Error('Invalid tenant record.');
+   if(st==='tenants'){pmRentChanges(row);pmRenewalHistory(row);}
    if(st==='billing'&&!validMonth(row.month))throw new Error('Invalid invoice month.');
    if(st==='billing'&&row.monthBasis!=null&&!['collection','rental'].includes(row.monthBasis))throw Error('Invalid invoice month basis.');
    if(st==='billing'&&row.rentCollectionMode!=null&&!['prepaid','postpaid'].includes(row.rentCollectionMode))throw new Error('Invalid invoice rent collection schedule.');
@@ -4976,7 +5007,7 @@ function moveoutBreakdown(bills,date){
  const sum=(rows,fn)=>money(rows.reduce((n,b)=>n+fn(b),0));
  return {month,eligible,final,earlier,future,currentRent:sum(final,rentBalance),pendingRent:sum(earlier,rentBalance),water:sum(eligible,b=>utilityBalance(b,'water')),elec:sum(eligible,b=>utilityBalance(b,'elec'))};
 }
-function moveoutBalanceFingerprint(ten,pos){return JSON.stringify({tenantId:ten.id,rent:money(ten.rent),deposit:pos.original,remaining:pos.remaining,credits:pos.credits,bills:[...pos.own].sort((a,b)=>a.id-b.id).map(b=>[b.id,b.month,b.tenantId,b.tenantName,money(b.rentDue),money(b.rentPaid),money(b.rentDepositApplied),money(b.waterAmount),utilityCash(b,'water'),money(b.waterDepositApplied),money(b.elecAmount),utilityCash(b,'elec'),money(b.elecDepositApplied)])})}
+function moveoutBalanceFingerprint(ten,pos){return JSON.stringify({tenantId:ten.id,rent:money(ten.rent),rentPlan:pmRentChanges(ten),deposit:pos.original,remaining:pos.remaining,credits:pos.credits,bills:[...pos.own].sort((a,b)=>a.id-b.id).map(b=>[b.id,b.month,b.tenantId,b.tenantName,money(b.rentDue),money(b.rentPaid),money(b.rentDepositApplied),money(b.waterAmount),utilityCash(b,'water'),money(b.waterDepositApplied),money(b.elecAmount),utilityCash(b,'elec'),money(b.elecDepositApplied)])})}
 function moveoutUnresolved(bills,tenants,flatId){return bills.filter(b=>b.flatId===flatId&&b.tenantId==null&&!billOwner(b,tenants)&&rentBalance(b)+utilityBalance(b,'water')+utilityBalance(b,'elec')>0)}
 function planMoveoutDeposit(bills,deposit,deductions){
  let available=Math.max(0,money(deposit));const allocations=[];
@@ -5039,7 +5070,7 @@ async function loadMoveOutDetails(flatId,refresh=false){
   if(!ten||!fl){el.innerHTML='<p class="ws-warning">No active tenant found.</p>';return}
   const dateEl=document.getElementById('mo-date');if(validDate(ten.moveIn))dateEl.min=ten.moveIn;
   if(!validDate(date)||date<ten.moveIn||date>localDate()){el.innerHTML='<p class="ws-warning">Select a valid move-out date within the current tenancy.</p>';return}
-  const pos=activeDepositPosition(ten,tenList,bills),deposit=pos.remaining,monthlyRent=money(ten.rent??fl.rent),own=pos.own;
+  const pos=activeDepositPosition(ten,tenList,bills),deposit=pos.remaining,monthlyRent=pmMonthlyRent(ten,date,fl.rent),own=pos.own;
   if(pos.problem){el.innerHTML='<p class="ws-warning">'+esc(pos.problem)+'</p>';return}
   const split=moveoutBreakdown(own,date),incoming=bkPending(bookings,flatId),unresolved=moveoutUnresolved(bills,tenList,flatId);
   const pendingBills=split.earlier.filter(b=>rentBalance(b)>0),pendingRent=split.pendingRent,waterDues=split.water,elecDues=split.elec,currentMonthRent=split.currentRent;
@@ -5185,7 +5216,7 @@ async function processMoveOut(flatId,deposit){
    }
    for(const b of bills)if(b.tenantId==null){b.tenantId=fresh.id;b.tenantName=fresh.name;changed.add(b.id)}
    for(const id of changed)await a.put('billing',normalizeBill(byId.get(id),day));
-   const record={flatId,tenantId:fresh.id,tenantName:fresh.name,tenantPhone:fresh.phone||'',tenantEmail:fresh.email||'',persons:fresh.persons||0,monthlyRent:money(fresh.rent),moveInDate:fresh.moveIn,agreementDur:fresh.agreementDur,agreementEnd:fresh.agreementEnd,noticePeriod:fresh.noticePeriod,tenantRemarks:fresh.remarks,flatNo:flat.flatNo,block:flat.block,deposit:dep,deductions:ded,deductionReason:reason,refund,refundStatus:'Due / not paid',moveOutDate:date,notes,currentMonthRent:money(currentMonthRent+pos.credits.filter(c=>c.kind==='rent'&&(c.rentalMonth||c.month)===split.month).reduce((n,c)=>n+c.amount,0)),painting,paintingRule:paintingSnapshot,rentDue:money(rentDue+pos.credits.filter(c=>c.kind==='rent'&&(c.rentalMonth||c.month)!==split.month).reduce((n,c)=>n+c.amount,0)),waterDue:money(waterDue+pos.water),elecDue:money(elecDue+pos.elec),other,allocations,priorDepositCredits:{rent:pos.rent,water:pos.water,elec:pos.elec,total:pos.used},noticeGivenDate:fresh.noticeGivenDate||'',createdAt:new Date().toISOString()};
+   const record={flatId,tenantId:fresh.id,tenantName:fresh.name,tenantPhone:fresh.phone||'',tenantEmail:fresh.email||'',persons:fresh.persons||0,monthlyRent:pmMonthlyRent(fresh,date),moveInDate:fresh.moveIn,agreementDur:fresh.agreementDur,agreementEnd:fresh.agreementEnd,noticePeriod:fresh.noticePeriod,tenantRemarks:fresh.remarks,flatNo:flat.flatNo,block:flat.block,deposit:dep,deductions:ded,deductionReason:reason,refund,refundStatus:'Due / not paid',moveOutDate:date,notes,currentMonthRent:money(currentMonthRent+pos.credits.filter(c=>c.kind==='rent'&&(c.rentalMonth||c.month)===split.month).reduce((n,c)=>n+c.amount,0)),painting,paintingRule:paintingSnapshot,rentDue:money(rentDue+pos.credits.filter(c=>c.kind==='rent'&&(c.rentalMonth||c.month)!==split.month).reduce((n,c)=>n+c.amount,0)),waterDue:money(waterDue+pos.water),elecDue:money(elecDue+pos.elec),other,allocations,priorDepositCredits:{rent:pos.rent,water:pos.water,elec:pos.elec,total:pos.used},noticeGivenDate:fresh.noticeGivenDate||'',createdAt:new Date().toISOString()};
    const id=await a.add('moveouts',record);await a.put('tenants',{...fresh,movedOut:true,moveOutDate:date,updatedAt:new Date().toISOString()});await a.put('flats',{...flat,status:'Vacant',updatedAt:new Date().toISOString()});await a.add('auditLog',{ts:new Date().toISOString(),action:'settlement',entity:'tenant',entityId:fresh.id,details:{moveoutId:id,allocations,refund}});const incoming=await bkTryAutoTx(a,flatId);return {...record,id,incomingTenantId:incoming};
   });toast(saved.incomingTenantId?'✅ Move-out recorded; incoming tenant activated':'✅ Move-out recorded; refund is due, not paid');closeModal();renderDash();renderFlats();renderTenants();renderBilling();showMoveOutReport(saved)
  }),'Move Out','🚪');
@@ -7024,12 +7055,15 @@ async function renderDash(){
  const openMaint=maintenance.filter(m=>flatMap.has(m.flatId)&&['Open','In Progress'].includes(m.status)).length,occupied=v.flats.filter(x=>x.status==='Occupied').length,held=f3Sum(v.tenants.filter(x=>!x.movedOut),x=>activeDepositPosition(x,tenants,bills).remaining),refund=f3Sum(v.moveouts,x=>f3Refund(x).remaining);
  const reserved=bookings.rows.filter(b=>b.status==='pending'&&flatMap.has(b.flatId)).sort((a,b)=>a.moveIn.localeCompare(b.moveIn));
  const label=scope==='All'?'All buildings':scope;
+ const daily=pmDailyTasks({flats:allFlats,tenants,billing:bills,settings:[{key:BOOK_KEY,value:bookings}]},today,scope,lead,day);
  document.getElementById('pm-owner-title').textContent=society;document.getElementById('hdr-sub').textContent=label+' · '+society;
  document.getElementById('dash-content').innerHTML=`
  <div class="f3-intro"><div><h2>Overview</h2><p>${esc(wsPeriod(mk))} · ${esc(society)}</p></div><button class="btn btn-outline" onclick="openBuildingPicker()">${esc(label)} ▾</button></div>
  <section class="f3-hero"><div class="f3-hero-row"><div><p>Rent received · current collection month</p><div class="f3-hero-number">${wsMoney(t.rentCash)}</div><small>${wsMoney(t.invoiced)} invoiced</small></div><button class="btn" onclick="wsDueBilling()">Billing →</button></div>
  <div class="f3-progress" role="progressbar" aria-label="Rent settled by cash and deposit" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(cashpct+creditpct)}"><div class="cash" style="width:${cashpct}%"></div><div class="credit" style="width:${creditpct}%"></div></div>
  <div class="f3-hero-row"><small>Cash ${Math.round(cashpct)}% · Rent adjusted from deposit ${wsMoney(t.depositCredit)}</small><small>${wsMoney(t.outstanding)} outstanding</small></div></section>
+ <section class="f3-panel" style="margin:12px 0"><div class="f3-panel-head"><div><h3>Daily task centre · ${daily.length}</h3><p>${daily.filter(x=>x.rank<=1).length} urgent · Rent, notice, renewals and move-ins</p></div><button class="btn btn-primary btn-sm" onclick="openDailyTasks()">View tasks →</button></div>
+ ${daily.slice(0,3).map(x=>`<button class="ws-row" onclick="pmOpenTask('${x.kind}',${x.id})"><span><strong>${esc(x.title+' · '+x.name)}</strong><small>${esc(x.flat+' · '+x.description)}</small></span><b>${esc(wsDate(x.date))} ›</b></button>`).join('')||'<p class="ws-muted">No upcoming tasks in this view.</p>'}</section>
  <div class="f3-kpis">
  ${f3Kpi('Overdue rent',wsMoney(f3Sum(arrears,rentBalance)),arrears.length+' open invoices','showReport("outstanding")','f3-negative')}
  ${f3Kpi('Occupied flats',occupied+'/'+v.flats.length,(v.flats.length-occupied)+' other flats','wsOpenFlats("Occupied")')}
@@ -7048,7 +7082,7 @@ async function renderDash(){
  ${!arrears.length&&!renewals.length?'<p>No overdue rent or upcoming renewals in this view.</p>':''}
  <button class="btn btn-ghost" onclick="openFinanceIntegrity()">Check financial integrity</button></section></div>
  ${v.flats.length?'':'<div class="f3-panel"><h3>No flats yet</h3><p>Add a flat or restore your existing JSON backup.</p><button class="btn btn-primary" onclick="openFlatForm()">Add flat</button> <button class="btn btn-outline" onclick="openFullRestore()">Restore backup</button></div>'}
- <div class="f3-foot">Property Manager 5.8.3 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
+ <div class="f3-foot">Property Manager 5.9.1 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
 }
 function openNoticeList(){gotoTab('tenants');document.getElementById('ten-status').value='notice';renderTenants()}
 function wsRenewDays(value){const days=Number(value);return Number.isInteger(days)&&days>=0&&days<=3650?days:60}
@@ -7596,6 +7630,167 @@ async function openBankMatching(account='',month=f3FinanceMonth()){
  document.querySelectorAll('[data-pm-unmatch]').forEach(el=>el.onclick=()=>guarded(async()=>{const reason=window.prompt('Reason for removing this match:');if(!reason?.trim())return;await pmBankChange(account,month,'unmatch',{rowId:Number(el.dataset.pmUnmatch),reason,expected});openBankMatching(account,month)}));
  document.getElementById('pm-bank-export').onclick=()=>pmCSVDownload('Bank_review_'+month,['Date','Description','Credit','Debit','Reference','Status','App source'],model.rows.map(z=>[z.r.date,z.r.description,z.r.credit,z.r.debit,z.r.reference,z.valid?'Matched':z.match?'Stale':'Unmatched',z.match?.sourceId||'']));
  }
+ }catch(e){toast('⚠️ '+e.message)}
+}
+
+// Phase 5.9: tenancy plans and a read-only daily action queue.
+// Rent changes are effective from a rental month (not the collection/payment month).
+// Dated renewal rate history. Old monthly changes remain effective on day 1.
+function pmRateDate(r){return r.effectiveDate??r.month+'-01'}
+function pmRentChanges(t){
+ const rows=t?.pmRentChanges??[];if(!Array.isArray(rows)||rows.length>120)throw Error('Invalid scheduled rent history.');
+ let last='';for(const r of rows){if(!r||!validMonth(r.month)||!validDate(pmRateDate(r))||pmRateDate(r).slice(0,7)!==r.month||pmRateDate(r)<=last||typeof r.amount!=='number'||!pmCashValid(r.amount)||typeof r.reason!=='string'||!r.reason.trim()||r.reason.length>500||typeof r.at!=='string'||!Number.isFinite(Date.parse(r.at))||r.effectiveDate!=null&&r.source!=='renewal')throw Error('Invalid scheduled rent history.');last=pmRateDate(r)}
+ return rows;
+}
+function pmMonthlyRent(t,date=(t?.movedOut&&validDate(t.moveOutDate)?t.moveOutDate:localDate()),fallback=0){
+ if(validMonth(date))date=monthEnd(date);let amount=money(t?.rent??fallback);for(const r of pmRentChanges(t))if(pmRateDate(r)<=date)amount=r.amount;return amount;
+}
+// Round only the complete invoice, after weighting each rate by its occupied days.
+function pmRentParts(t,month,fallback=0){
+ if(!validMonth(month)||!t||!occupies(t,month))return {parts:[],total:0,daysInMonth:0};
+ const first=month+'-01',last=monthEnd(month),start=t.moveIn&&t.moveIn>first?t.moveIn:first,end=t.moveOutDate&&t.moveOutDate<last?t.moveOutDate:last,daysInMonth=Number(last.slice(-2));
+ if(start>end)return {parts:[],total:0,daysInMonth};
+ const changes=pmRentChanges(t),boundaries=[start,...changes.map(pmRateDate).filter(d=>d>start&&d<=end),bkNextDay(end)];
+ const parts=[];for(let i=0;i<boundaries.length-1;i++){const from=boundaries[i],next=boundaries[i+1],days=Math.round((Date.parse(next+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000);const rate=changes.length?pmMonthlyRent(t,from,fallback):money(fallback);parts.push({from,to:new Date(Date.parse(next+'T00:00:00Z')-86400000).toISOString().slice(0,10),days,rate});}
+ return {parts,daysInMonth,total:money(parts.reduce((n,r)=>n+r.days*r.rate,0)/daysInMonth)};
+}
+function pmRenewalHistory(t){
+ const rows=t?.pmRenewals??[];if(!Array.isArray(rows)||rows.length>120)throw Error('Invalid agreement renewal history.');
+ const rates=pmRentChanges(t);let last='';
+ for(const r of rows){
+  if(!r||!validDate(r.oldEnd)||!validDate(r.newEnd)||r.newEnd<=r.oldEnd||last&&r.oldEnd!==last||typeof r.reason!=='string'||!r.reason.trim()||r.reason.length>500||typeof r.at!=='string'||!Number.isFinite(Date.parse(r.at)))throw Error('Invalid agreement renewal history.');
+  if(r.effectiveDate!=null){
+   if(r.effectiveDate!==bkNextDay(r.oldEnd)||typeof r.oldRent!=='number'||typeof r.newRent!=='number'||!positive(r.oldRent)||!positive(r.newRent)||money(r.oldRent)!==r.oldRent||money(r.newRent)!==r.newRent)throw Error('Invalid renewal rate or effective date.');
+   if(r.oldRent!==r.newRent&&!rates.some(p=>p.source==='renewal'&&pmRateDate(p)===r.effectiveDate&&p.amount===r.newRent))throw Error('Renewal is missing its linked dated rent rate.');
+   if(pmMonthlyRent(t,r.oldEnd)!==r.oldRent||pmMonthlyRent(t,r.effectiveDate)!==r.newRent)throw Error('Renewal rate history does not reconcile.');
+  }last=r.newEnd;
+ }
+ if(last&&last!==t.agreementEnd)throw Error('Agreement end differs from renewal history.');
+ if(rates.some(p=>p.source==='renewal'&&!rows.some(r=>r.effectiveDate===pmRateDate(p)&&r.newRent===p.amount&&r.oldRent!==r.newRent)))throw Error('Dated rent rate is missing its renewal.');
+ return rows;
+}
+function pmPlanAffectedBills(t,bills,tenants,month){return bills.filter(b=>b.flatId===t.flatId&&invoiceRentalMonth(b)>=month&&(billBelongs(b,t,tenants)||!billOwner(b,tenants)))}
+function pmPlanGuard(t){if(!t||t.movedOut)throw Error('Only an active tenancy can be changed.');if(noticeInfo(t))throw Error('Tenant is on notice. Resolve the notice and any incoming booking before changing the agreement.');}
+function pmRenewRate(old,mode,value){
+ if(mode==='same')return old;
+ if(!['percent','increase','amount'].includes(mode)||String(value??'').trim()===''||!pmCashValid(Number(value)))throw Error('Enter a valid positive rent or increase amount.');
+ const n=Number(value),newRent=money(mode==='percent'?old*(1+n/100):mode==='increase'?old+n:n);
+ if(!pmCashValid(newRent))throw Error('New rent amount is invalid.');
+ return newRent;
+}
+async function pmSaveTenancyPlan(id,expected,input,today=localDate()){
+ return atomic(['tenants','billing','auditLog'],async a=>{
+  const t=await a.get('tenants',id);if(!t||JSON.stringify(t)!==expected)throw Error('Tenancy changed. Reopen the plan.');
+  pmPlanGuard(t);
+  if(bkPending(await bkRead(a),t.flatId))throw Error('Incoming booking exists. Resolve it before changing this tenancy.');
+  const reason=String(input.reason||'').trim();if(!reason||reason.length>500||!input.confirmed)throw Error('Enter the agreed reason and confirm the change.');
+  const at=new Date().toISOString(),next={...t,updatedAt:at},plans=pmRentChanges(t),renewals=pmRenewalHistory(t);
+  if(input.type==='cancel'){
+   const month=input.month,p=plans.find(r=>r.month===month&&!r.effectiveDate);
+   if(!p||pmRateDate(p)<=today)throw Error('Only unused future legacy monthly changes can be cancelled here.');
+   if(renewals.some(r=>r.effectiveDate>=pmRateDate(p)))throw Error('A renewal depends on that rate. Review the agreement history.');
+   const [bills,tenants]=await Promise.all([a.all('billing'),a.all('tenants')]);
+   if(pmPlanAffectedBills(t,bills,tenants,month).length)throw Error('Issued invoice(s) exist for the affected period; the rate cannot be cancelled automatically.');
+   next.pmRentChanges=plans.filter(r=>r!==p);
+  }else if(input.type==='renew'){
+   if(!validDate(t.agreementEnd)||!validDate(input.end)||input.end<=t.agreementEnd||input.end<today)throw Error('New agreement end must be after the existing end and not in the past.');
+   const effectiveDate=bkNextDay(t.agreementEnd);if(!validDate(effectiveDate)||validDate(t.moveIn)&&effectiveDate<t.moveIn)throw Error('Invalid renewal start date.');
+   const oldRent=pmMonthlyRent(t,t.agreementEnd),newRent=pmRenewRate(oldRent,input.mode??'same',input.value);
+   if(plans.some(p=>pmRateDate(p)>=effectiveDate))throw Error('A future rent schedule already exists at or after this renewal. Resolve the legacy schedule before renewing.');
+   if(newRent!==oldRent){
+    const [bills,tenants]=await Promise.all([a.all('billing'),a.all('tenants')]);
+    if(pmPlanAffectedBills(t,bills,tenants,effectiveDate.slice(0,7)).length)throw Error('Issued invoice(s) exist for the renewal month or later. Review them before changing the rent; no existing invoice will be overwritten.');
+    next.pmRentChanges=[...plans,{month:effectiveDate.slice(0,7),effectiveDate,source:'renewal',amount:newRent,reason,at}];
+   }
+   next.agreementEnd=input.end;next.pmRenewals=[...renewals,{oldEnd:t.agreementEnd,newEnd:input.end,effectiveDate,oldRent,newRent,reason,at}];
+  }else throw Error('Rent changes must be recorded through agreement renewal.');
+  pmRentChanges(next);pmRenewalHistory(next);
+  await a.put('tenants',next);await a.add('auditLog',{ts:at,action:input.type==='renew'?'agreement renewal':'cancel scheduled rent change',entity:'tenant',entityId:id,details:{before:t,after:next,reason}});return next;
+ });
+}
+function pmRateBreakdownText(parts){return parts.parts.map(r=>r.days+' day'+(r.days===1?'':'s')+' ('+wsDate(r.from)+' – '+wsDate(r.to)+') at '+wsMoney(r.rate)+'/month').join(' + ')}
+async function openTenancyPlan(id){
+ try{
+ const t=await g('tenants',id);if(!t)return toast('Tenant not found.');
+ const fl=await g('flats',t.flatId),plans=pmRentChanges(t),renewals=pmRenewalHistory(t),today=localDate(),effective=bkNextDay(t.agreementEnd),blocked=t.movedOut||!!noticeInfo(t)||!!bkPending(await bkGet(),t.flatId);
+ const old=effective?pmMonthlyRent(t,t.agreementEnd):pmMonthlyRent(t);
+ const info='<h3>'+esc(t.name+' · '+wsFlat(fl))+'</h3><p>Current monthly rent <strong>'+wsMoney(pmMonthlyRent(t))+'</strong> · Agreement ends '+esc(wsDate(t.agreementEnd)||'Not recorded')+'</p>';
+ openModal('Agreement renewal & rent history',info+(blocked?'<p class="ws-warning">Read-only: vacated, on notice or incoming booking recorded.</p>':'')+
+ (!blocked&&effective?`<h3>Renew agreement</h3><p class="ws-muted">Renewal starts automatically on <strong>${esc(wsDate(effective))}</strong>, the day after the existing agreement expires. Rent changes take effect on that date, not January 1.</p>
+ <div class="fg"><label class="fl">New agreement end date</label><input type="date" class="fc" id="pm-renew-end" min="${effective>today?effective:today}"></div>
+ <div class="fg"><label class="fl">Rent on renewal</label><select class="fc" id="pm-renew-mode"><option value="same">Keep existing rent (${wsMoney(old)})</option><option value="percent">Increase by percentage</option><option value="increase">Increase by fixed amount (₹)</option><option value="amount">Enter new agreed monthly rent (₹)</option></select></div>
+ <div class="fg" id="pm-renew-value-box" hidden><label class="fl" id="pm-renew-value-label">Increase amount</label><input class="fc" id="pm-renew-value" type="number" min="0.01" step="0.01" inputmode="decimal"></div>
+ <div class="f3-panel" id="pm-renew-preview" aria-live="polite"></div>
+ <div class="fg"><label class="fl">Renewal reason / agreement reference</label><textarea class="fc" id="pm-renew-reason" maxlength="500"></textarea></div><button class="btn btn-primary btn-full" id="pm-renew-save">Review and confirm renewal</button>`:'')+
+ '<h3>Rent rate history</h3><p class="ws-muted">Original recorded rate: '+wsMoney(t.rent)+'. Issued invoice amounts are never rewritten.</p>'+plans.map((r,i)=>'<div class="f3-ledger-row"><span><strong>'+esc(wsDate(pmRateDate(r)))+' · '+wsMoney(r.amount)+'</strong><small>'+esc(r.reason)+' · '+(pmRateDate(r)<=today?'Effective':'Scheduled')+(r.effectiveDate?' · Renewal':' · Earlier monthly schedule')+'</small></span>'+(!blocked&&!r.effectiveDate&&pmRateDate(r)>today?'<button class="btn btn-sm btn-outline" data-pm-plan-cancel="'+i+'">Cancel</button>':'')+'</div>').join('')+(!plans.length?'<p class="ws-muted">No rate changes recorded yet.</p>':'')+
+ '<h3>Agreement renewal history</h3>'+renewals.map(r=>'<div class="f3-ledger-row"><span><strong>'+esc(r.oldEnd+' → '+r.newEnd)+'</strong><small>'+esc(r.reason)+(r.effectiveDate?' · '+wsMoney(r.oldRent)+' → '+wsMoney(r.newRent)+' · Effective '+esc(wsDate(r.effectiveDate)):'')+'</small></span></div>').join('')+(!renewals.length?'<p class="ws-muted">No renewals recorded yet.</p>':'')+
+ '<button class="btn btn-ghost btn-full" onclick="viewTenant('+t.id+')">Back to tenant</button>');
+ if(blocked)return;
+ const val=id=>document.getElementById(id).value,commit=(input,title,body)=>showConfirm(title,body,()=>guarded(async()=>{await pmSaveTenancyPlan(id,JSON.stringify(t),{...input,confirmed:true});toast('Saved. Existing invoices unchanged.');openTenancyPlan(id);renderDash();renderTenants()}),'Confirm','✓');
+ const renew=document.getElementById('pm-renew-save');
+ if(renew){
+  const mode=document.getElementById('pm-renew-mode'),v=document.getElementById('pm-renew-value'),box=document.getElementById('pm-renew-value-box'),label=document.getElementById('pm-renew-value-label'),preview=document.getElementById('pm-renew-preview');
+  const update=()=>{box.hidden=mode.value==='same';label.textContent=mode.value==='percent'?'Increase (%)':mode.value==='increase'?'Increase amount (₹)':'New monthly rent (₹)';try{if(plans.some(p=>pmRateDate(p)>=effective))throw Error('Resolve the earlier future rent schedule before renewing.');const rate=pmRenewRate(old,mode.value,v.value),copy={...t,pmRentChanges:[...plans.filter(p=>pmRateDate(p)<effective),...(rate!==old?[{month:effective.slice(0,7),effectiveDate:effective,source:'renewal',amount:rate,reason:'Preview',at:new Date().toISOString()}]:[])]},parts=pmRentParts(copy,effective.slice(0,7),copy.rent);preview.innerHTML='<strong>New monthly rent '+wsMoney(rate)+'</strong><p>'+esc(wsPeriod(effective.slice(0,7)))+' rental period: '+wsMoney(parts.total)+'</p><p class="ws-muted">'+esc(pmRateBreakdownText(parts))+' · Rounded once at invoice total.</p>';renew.disabled=false}catch(e){preview.textContent=e.message;renew.disabled=true}};
+  mode.onchange=()=>{v.value='';update()};v.oninput=update;update();
+  renew.onclick=()=>{const end=val('pm-renew-end'),reason=val('pm-renew-reason');if(!validDate(end)||!reason.trim())return toast('Enter new end date and reason.');let rate;try{rate=pmRenewRate(old,mode.value,v.value)}catch(e){return toast(e.message)}commit({type:'renew',end,reason,mode:mode.value,value:v.value},'Confirm agreement renewal',t.name+' · Effective '+wsDate(effective)+' · Rent '+wsMoney(old)+' → '+wsMoney(rate)+' · New agreement end '+wsDate(end)+'. Existing invoices remain unchanged.')};
+ }
+ document.querySelectorAll('[data-pm-plan-cancel]').forEach(el=>el.onclick=()=>{const r=plans[Number(el.dataset.pmPlanCancel)];if(!r)return;const reason=window.prompt('Reason for cancelling the earlier monthly change:');if(reason?.trim())commit({type:'cancel',month:r.month,reason},'Cancel rent change','Cancel the earlier schedule for '+wsDate(pmRateDate(r))+'? Issued invoices are protected.')});
+ }catch(e){toast('⚠️ '+e.message)}
+}
+// Daily tasks are generated from the actual source records each time the app opens.
+const pmDaysBetween=(a,b)=>Math.round((Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000);
+function pmDailyTasks(d,today=localDate(),scope='All',lead=60,day=1){
+ const flatMap=new Map(d.flats.map(f=>[f.id,f])),inScope=id=>flatMap.has(id)&&(scope==='All'||flatMap.get(id).block===scope),out=[];
+ const add=(kind,id,name,flatId,date,title,description,rank,owner=null)=>out.push({kind,id,name,flat:wsFlat(flatMap.get(flatId)),date,title,description,rank,owner});
+ for(const b of d.billing){
+  if(!inScope(b.flatId)||rentBalance(b)<=0)continue;const due=dueDateFor(b,day);if(!validDate(due))continue;const left=pmDaysBetween(due,today);if(left>3)continue;
+  const t=billOwner(b,d.tenants),name=t?.name||b.tenantName||'Unassigned tenancy';add('rent',b.id,name,b.flatId,due,left<0?'Rent overdue':left===0?'Rent due today':'Rent due soon',wsMoney(rentBalance(b))+' · Rent period '+wsPeriod(invoiceRentalMonth(b))+(t?(noticeInfo(t,today)?' · On notice — review deposit settlement':''):' · Tenant needs verification'),left<0?0:left===0?1:3,t);
+ }
+ for(const t of d.tenants){
+  if(t.movedOut||!inScope(t.flatId))continue;
+  const n=noticeInfo(t,today);if(n)add('notice',t.id,t.name,t.flatId,n.end,n.left<=0?'Notice ends / overdue':'Vacancy expected',n.label,n.left<=0?0:n.left<=7?1:3,t);
+  if(!n&&validDate(t.agreementEnd)){
+   const left=pmDaysBetween(t.agreementEnd,today);if(left<=wsRenewDays(lead))add('renew',t.id,t.name,t.flatId,t.agreementEnd,left<0?'Agreement expired':'Agreement renewal',left<0?Math.abs(left)+' days overdue':left+' days left',left<=0?1:left<=7?2:4,t);
+  }
+  for(const r of pmRentChanges(t)){const date=pmRateDate(r),left=pmDaysBetween(date,today);if(left>=0&&left<=30)add('rate',t.id,t.name,t.flatId,date,'Scheduled rent change',wsMoney(r.amount)+' from '+wsDate(date),left<=7?2:4,t);}
+ }
+ const book=bkState(d.settings.find(x=>x.key===BOOK_KEY)?.value);
+ for(const b of book.rows)if(b.status==='pending'&&inScope(b.flatId)){
+  const left=pmDaysBetween(b.moveIn,today);if(left<=7)add('booking',b.id,b.name,b.flatId,b.moveIn,left<=0?'Move-in due / pending':'Upcoming move-in',bkStatus(b,d.tenants,today),left<=0?1:3);
+ }
+ return out.sort((a,b)=>a.rank-b.rank||a.date.localeCompare(b.date)||a.name.localeCompare(b.name)||a.id-b.id);
+}
+async function openDailyTasks(){
+ try{
+ const scope=activeBuilding,today=localDate(),d=await readBackupSnapshot();if(scope!==activeBuilding)return;
+ const settings=k=>d.settings.find(x=>x.key===k)?.value,tasks=pmDailyTasks(d,today,scope,settings('expiryDays')??60,settings('rentDueDay')??1);
+ openModal('Daily task centre',`<p class="ws-muted">${esc(wsDate(today))} · ${esc(scope==='All'?'All buildings':scope)} · Live from local records.</p><div class="fg"><label class="fl" for="pm-task-filter">Task type</label><select class="fc" id="pm-task-filter"><option value="all">All tasks (${tasks.length})</option>${[['rent','Rent reminders'],['notice','Notice / vacancies'],['renew','Agreement renewals'],['booking','Upcoming move-ins'],['rate','Scheduled rent changes']].map(([k,l])=>'<option value="'+k+'">'+l+' ('+tasks.filter(t=>t.kind===k).length+')</option>').join('')}</select></div><div id="pm-task-list"></div><p class="ws-muted">Reminders are generated automatically when the app is open. WhatsApp requires your review and send; no background or automatic external messages.</p>`);
+ const filter=document.getElementById('pm-task-filter'),list=document.getElementById('pm-task-list');
+ const render=()=>{const selected=tasks.filter(t=>filter.value==='all'||t.kind===filter.value);list.innerHTML=selected.map((t,i)=>`<section class="f3-panel" style="margin:8px 0"><div class="f3-panel-head"><div><h3>${esc(t.title)}</h3><p>${esc(t.name+' · '+t.flat)}</p></div><span class="badge ${t.rank<=1?'bg-red':t.rank<=2?'bg-yellow':'bg-blue'}">${esc(wsDate(t.date))}</span></div><p>${esc(t.description)}</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm btn-outline" data-pm-task-action="${i}">Open record</button>${t.kind==='rent'&&t.owner?'<button class="btn btn-sm btn-outline" data-pm-task-pay="'+i+'">Record rent</button>':''}${t.kind==='rent'&&t.owner&&!t.owner.movedOut?'<button class="btn btn-sm btn-outline" data-pm-task-deposit="'+i+'">Adjust from deposit</button>':''}${t.owner&&['rent','notice','renew'].includes(t.kind)&&t.owner.phone?`<button class="btn btn-sm btn-primary" data-pm-task-message="${i}">Prepare WhatsApp</button>`:''}</div></section>`).join('')||'<p class="ws-muted">No tasks for this selection.</p>';
+ list.querySelectorAll('[data-pm-task-action]').forEach(el=>el.onclick=()=>{const t=selected[Number(el.dataset.pmTaskAction)];if(t)pmOpenTask(t.kind,t.id)});
+ list.querySelectorAll('[data-pm-task-pay]').forEach(el=>el.onclick=()=>{const t=selected[Number(el.dataset.pmTaskPay)];if(t)pmTaskRentAction(t.id,false)});
+ list.querySelectorAll('[data-pm-task-deposit]').forEach(el=>el.onclick=()=>{const t=selected[Number(el.dataset.pmTaskDeposit)];if(t)pmTaskRentAction(t.id,true)});
+ list.querySelectorAll('[data-pm-task-message]').forEach(el=>el.onclick=()=>{const t=selected[Number(el.dataset.pmTaskMessage)];if(t)pmPrepareReminder(t.kind,t.id)});
+ };filter.onchange=render;render();
+ }catch(e){toast('⚠️ '+e.message)}
+}
+async function pmTaskRentAction(id,deposit){const b=await g('billing',id),ts=await ga('tenants');if(!b||rentBalance(b)<=0||!billOwner(b,ts))return toast('Invoice is settled or ownership needs review. Reopen tasks.');if(deposit)return openRentDeposit(id);return wsOpenRent(id)}
+function pmOpenTask(kind,id){if(kind==='rent')return viewPaymentHistory(id);if(kind==='notice')return openNotice(id);if(kind==='booking')return viewBooking(id);return openTenancyPlan(id)}
+function pmReminderText(task,society){
+ const head='Dear '+task.name+',\n\nA reminder from '+society+' for '+task.flat+'.\n';
+ if(task.kind==='rent')return head+task.description+'\nScheduled due date: '+task.date+'.'+(noticeInfo(task.owner)?'\nPlease confirm the agreed payment or security deposit adjustment for this period. Thank you.':'\nPlease check and arrange the outstanding rent if not already paid. Thank you.');
+ if(task.kind==='renew')return head+'Your rental agreement ends on '+task.date+'. Please contact us to discuss renewal. Thank you.';
+ if(task.kind==='notice')return head+'Your recorded notice period ends on '+task.date+'. Please confirm the move-out and handover arrangements. Thank you.';
+ throw Error('No reminder template for this task.');
+}
+async function pmPrepareReminder(kind,id){
+ try{
+ const d=await readBackupSnapshot(),val=k=>d.settings.find(x=>x.key===k)?.value,task=pmDailyTasks(d,localDate(),activeBuilding,val('expiryDays')??60,val('rentDueDay')??1).find(x=>x.kind===kind&&x.id===id);
+ if(!task||!task.owner?.phone)throw Error('Task or verified tenant contact is no longer available.');
+ const phone=cleanPhone(task.owner.phone,val('countryCode')??'91');if(!/^\d{8,15}$/.test(phone))throw Error('Tenant phone number needs correction.');
+ const message=pmReminderText(task,val('society')||'Property Manager');
+ openModal('Review WhatsApp reminder','<p class="ws-muted">Review the recipient and message. Nothing is sent automatically.</p><p><strong>'+esc(task.name)+'</strong> · '+esc(task.owner.phone)+'</p><textarea class="fc" id="pm-reminder-text" rows="8" maxlength="2000">'+esc(message)+'</textarea><a class="btn btn-primary btn-full" style="text-decoration:none" id="pm-reminder-link" target="_blank" rel="noopener noreferrer" href="https://wa.me/'+phone+'?text='+esc(encodeURIComponent(message))+'">Open WhatsApp</a><button class="btn btn-ghost btn-full" onclick="openDailyTasks()">Back to tasks</button>');
+ const txt=document.getElementById('pm-reminder-text'),link=document.getElementById('pm-reminder-link');link.onclick=e=>{if(!txt.value.trim()){e.preventDefault();return toast('Enter a message.')}link.href='https://wa.me/'+phone+'?text='+encodeURIComponent(txt.value.trim())};
  }catch(e){toast('⚠️ '+e.message)}
 }
 
