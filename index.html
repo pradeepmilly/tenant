@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Property Manager">
-<title>Property Manager 5.7.0</title>
+<title>Property Manager 5.8.0</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/apple-touch-icon.png"><link rel="icon" href="./icons/icon-192.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -740,7 +740,7 @@ const XLSX=(()=>{
 })();
 
 // Application shell: install, offline cache, safe update / storage and first-run setup.
-const PM_VERSION='5.7.0';
+const PM_VERSION='5.8.0';
 let pmInstallPrompt=null,pmRegistration=null,pmReloadForUpdate=false,pmBootReady=false;
 const pmInstalled=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone);
 function pmCanServiceWorker(){return 'serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:'}
@@ -1757,7 +1757,7 @@ async function viewTenant(id){
       ${t.remarks?`📝 ${esc(t.remarks)}`:''}
     </div>
     <div style="margin-top:14px">
-      <div class="sh"><span class="st">Billing History</span><span style="font-size:12px;color:var(--green);font-weight:700">Paid: ₹${totalPaid.toLocaleString('en-IN')}</span></div>
+      <button class="btn btn-outline btn-full" onclick="openTenantStatement('t:${t.id}')">Full financial statement →</button><div class="sh"><span class="st">Billing History</span><span style="font-size:12px;color:var(--green);font-weight:700">Paid: ₹${totalPaid.toLocaleString('en-IN')}</span></div>
       ${tBills.length===0?'<div style="color:var(--gray-400);font-size:13px;text-align:center;padding:12px">No billing records</div>':
         tBills.slice(0,8).map(b=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--gray-100)">
           <span style="font-size:13px;font-weight:700">${esc(b.month)}</span>
@@ -4463,6 +4463,7 @@ function validateBackup(p){
    if(st==='documents'&&(typeof row.name!=='string'||typeof row.data!=='string'||typeof row.mimeType!=='string'))throw new Error('Invalid document record.');
   }
  }
+ const bankSources=new Set();for(const row of p.records.settings.filter(r=>r.key.startsWith(PM_BANK_PREFIX)))for(const m of pmBankValidate(row.value,row.key).matches){if(bankSources.has(m.sourceId))throw Error('A bank source is matched more than once.');bankSources.add(m.sourceId);}
  const accountState=p.records.settings.find(r=>r.key===A4_KEY)?.value;if(accountState!==undefined)a4Validate(accountState);
  const bookingState=p.records.settings.find(r=>r.key===BOOK_KEY)?.value;if(bookingState!==undefined){bkValidate(bookingState);bkCheckLinks(bookingState,p.records.flats,p.records.tenants)}else if(p.records.tenants.some(t=>t.bookingId!=null))throw Error('Backup missing incoming booking records');
  if(Object.prototype.hasOwnProperty.call(p,'integrity')){
@@ -7010,7 +7011,7 @@ async function renderDash(){
  ${!arrears.length&&!renewals.length?'<p>No overdue rent or upcoming renewals in this view.</p>':''}
  <button class="btn btn-ghost" onclick="openFinanceIntegrity()">Check financial integrity</button></section></div>
  ${v.flats.length?'':'<div class="f3-panel"><h3>No flats yet</h3><p>Add a flat or restore your existing JSON backup.</p><button class="btn btn-primary" onclick="openFlatForm()">Add flat</button> <button class="btn btn-outline" onclick="openFullRestore()">Restore backup</button></div>'}
- <div class="f3-foot">Property Manager 5.7.0 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
+ <div class="f3-foot">Property Manager 5.8.0 · ASAP Automations<br>Local database · Backup before changing devices</div>`;
 }
 function openNoticeList(){gotoTab('tenants');document.getElementById('ten-status').value='notice';renderTenants()}
 function wsRenewDays(value){const days=Number(value);return Number.isInteger(days)&&days>=0&&days<=3650?days:60}
@@ -7313,15 +7314,204 @@ async function renderFinance(){
  </div><button class="btn btn-outline btn-full" style="margin-bottom:14px" onclick="openMonthlyDepositRegister()">Monthly security deposit register →</button><div class="f3-layout">${f3Chart(v.bills,v.expenses,mk)}
  <section class="f3-panel"><div class="f3-panel-head"><div><h3>Financial controls</h3><p>Reconcile, check, and correct records</p></div></div>
  <div class="f3-control-list">
+ <button class="ws-row" onclick="openTenantStatements()"><span><strong>Tenant financial statements</strong><small>Active and former tenancies · full invoice history</small></span><b>›</b></button>
+ <button class="ws-row" onclick="openBankMatching()"><span><strong>Bank statement matching</strong><small>Import CSV and match recorded transactions</small></span><b>›</b></button>
+ <button class="ws-row" onclick="openDepositReceipts()"><span><strong>Security deposit receipts</strong><small>Verified receipts · print or save PDF</small></span><b>›</b></button>
  <button class="ws-row" onclick="openDepositLedger()"><span><strong>Security deposit ledger</strong><small>Refunds, deductions and tenant balances</small></span><b>›</b></button>
  <button class="ws-row" onclick="openReconciliation()"><span><strong>Cash reconciliation</strong><small>Compare recorded receipts to statement totals</small></span><b>›</b></button>
  <button class="ws-row" onclick="openMonthReview()"><span><strong>Month-end review</strong><small>Save a reviewed snapshot; flag later changes</small></span><b>›</b></button>
+ <button class="ws-row" onclick="openPhase58Exceptions()"><span><strong>Financial exceptions</strong><small>Unlinked invoices, legacy cash and bank matching gaps</small></span><b>›</b></button>
  <button class="ws-row" onclick="openFinanceIntegrity()"><span><strong>Financial integrity</strong><small>Read-only checks: credits, cash and refunds</small></span><b>›</b></button>
  <button class="ws-row" onclick="viewAuditLog()"><span><strong>Audit history</strong><small>Transaction and correction trail</small></span><b>›</b></button>
  </div></section></div>`;
 }
 // Monthly security deposit register. Derived, not another ledger: no duplicate posting
 // and no database migration. Liability recognition is distinct from verified cash dates.
+// Phase 5.8: derived tenant statements, evidence-backed receipts and non-posting bank matching.
+const PM_BANK_PREFIX='pm:bank:v1:';
+const pmAccount=s=>String(s||'').trim().toLowerCase();
+const pmBankKey=(account,month)=>PM_BANK_PREFIX+encodeURIComponent(pmAccount(account))+':'+month;
+const pmSum=(rows,fn)=>money(rows.reduce((n,r)=>n+fn(r),0));
+const pmCashValid=n=>Number.isFinite(Number(n))&&Number(n)>0&&Number.isSafeInteger(Math.round(Number(n)*100))&&Math.abs(Number(n)-money(n))<0.000001;
+function pmTenantDirectory(d){
+ const items=d.tenants.map(t=>({key:'t:'+t.id,name:t.name,flat:d.flats.find(f=>f.id===t.flatId),t,settlements:[],warning:''}));
+ for(const m of d.moveouts){
+  let ctx=null,warning='';try{ctx=historicalSettlementContext(m,d.flats,d.tenants,d.billing,d.moveouts)}catch(e){warning=e.message}
+  const t=ctx?.tenant;
+  if(t){items.find(x=>x.t?.id===t.id).settlements.push(m);continue}
+  const linked=items.find(x=>m.tenantId!=null&&x.t?.id===m.tenantId);
+  if(linked)linked.warning='A historical settlement could not be safely linked; review '+m.id+'.';
+  items.push({key:'m:'+m.id,name:m.tenantName,flat:ctx?.flat||d.flats.find(f=>f.id===m.flatId),m,settlements:[m],warning});
+ }
+ return items;
+}
+function pmDepositReceipts(d){
+ const st=a4State(d),book=bkState(d.settings.find(x=>x.key===BOOK_KEY)?.value),items=pmTenantDirectory(d),out=[];
+ const emit=(x,s)=>{if(x&&validDate(s.date)&&pmCashValid(s.amount)&&String(s.account||'').trim())out.push({...s,key:x.key,name:x.name,flat:wsFlat(x.flat),block:x.flat?.block||x.m?.block||'',amount:money(s.amount)})};
+ for(const b of book.rows.filter(b=>b.status==='activated')){
+  const x=items.find(x=>x.t?.id===b.tenantId&&x.t?.flatId===b.flatId);
+  for(const [i,p] of b.depositReceipts.entries())emit(x,{id:'BK-'+b.id+'-D-'+(i+1),date:p.date,amount:p.amount,account:p.account,reference:p.reference||'',basis:'Booking deposit receipt'});
+ }
+ const reversed=new Set(st.journal.filter(v=>v.reversalOf!=null).map(v=>v.reversalOf));
+ if(st.active)for(const v of st.journal){
+  if(v.role!=='manual'||v.source!=='Manual deposit'||reversed.has(v.number))continue;
+  const x=items.find(x=>typeof v.tenant==='string'&&v.tenant.startsWith('settlement:')?x.key==='m:'+v.tenant.slice(11)||x.settlements.some(m=>String(m.id)===v.tenant.slice(11)):x.t?.id===Number(v.tenant));
+  if(!x||x.warning||a4Property(st,x.flat?.block||x.m?.block)!==v.property)continue;
+  const cash=v.lines.filter(l=>l.account.startsWith('cash:')&&l.debit>0),net=v.lines.filter(l=>l.account==='1250').reduce((n,l)=>n+l.credit-l.debit,0);
+  if(cash.length!==1||net<=0||cash[0].debit!==net)continue;
+  emit(x,{id:'JV-'+v.number,date:v.date,amount:net/100,account:a4Account(st,cash[0].account)[0],reference:v.description||'',basis:'User-confirmed accounting voucher'});
+ }
+ return out.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
+}
+function pmTenantStatement(d,key,dir=pmTenantDirectory(d),receipts=null){
+ const x=dir.find(x=>x.key===key);if(!x)throw Error('Tenancy not found.');
+ let bills=[];
+ if(x.t)bills=d.billing.filter(b=>billBelongs(b,x.t,d.tenants)&&(!b.tenantName||wsNorm(b.tenantName)===wsNorm(x.name)));
+ else if(!x.warning){
+  const m=x.m,start=m.moveInDate,end=m.moveOutDate;
+  bills=d.billing.filter(b=>b.flatId===x.flat?.id&&wsNorm(b.tenantName)===wsNorm(x.name)&&validMonth(invoiceRentalMonth(b))&&invoiceRentalMonth(b)>=start.slice(0,7)&&invoiceRentalMonth(b)<=end.slice(0,7)&&!billOwner(b,d.tenants)&&(b.tenantId==null||b.tenantId===m.tenantId)&&!d.moveouts.some(o=>o.id!==m.id&&wsNorm(o.tenantName)===wsNorm(x.name)&&wsNorm(o.block)===wsNorm(m.block)&&String(o.flatNo)===String(m.flatNo)&&(!validDate(o.moveInDate)||!validDate(o.moveOutDate)||invoiceRentalMonth(b)>=o.moveInDate.slice(0,7)&&invoiceRentalMonth(b)<=o.moveOutDate.slice(0,7))));
+ }
+ bills.sort((a,b)=>invoiceRentalMonth(a).localeCompare(invoiceRentalMonth(b))||a.id-b.id);
+ const rows=bills.map(b=>({id:b.id,period:invoiceRentalMonth(b),scheduled:invoiceCollectionMonth(b),rent:money(b.rentDue),water:money(b.waterAmount),elec:money(b.elecAmount),cash:money(money(b.rentPaid)+utilityCash(b,'water')+utilityCash(b,'elec')),credit:money(money(b.rentDepositApplied)+money(b.waterDepositApplied)+money(b.elecDepositApplied)),balance:money(rentBalance(b)+utilityBalance(b,'water')+utilityBalance(b,'elec'))}));
+ const payments=d.payments.filter(p=>bills.some(b=>b.id===p.billId)&&!p.reversedAt);
+ const paid=pmSum(rows,r=>r.cash),detailed=pmSum(payments,p=>money(p.amount));
+ return {x,rows,payments,receipts:(receipts||pmDepositReceipts(d)).filter(r=>r.key===key),total:pmSum(rows,r=>r.rent+r.water+r.elec),paid,credit:pmSum(rows,r=>r.credit),outstanding:pmSum(rows,r=>r.balance),detailed,deposit:money(x.t?.deposit??x.m?.deposit),position:x.t&&!x.t.movedOut?activeDepositPosition(x.t,d.tenants,d.billing):null,refunds:x.settlements.map(m=>({m,r:f3Refund(m)}))};
+}
+function pmCSVDownload(name,headers,rows){
+ const csv='\uFEFF'+[headers,...rows].map(row=>row.map(a4CSVCell).join(',')).join('\r\n'),url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=name+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function pmPrint(title,html){
+ const w=window.open('','_blank');if(!w)return toast('Allow popups to print / save PDF.');
+ w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><style>body{font:14px system-ui;color:#17283b;margin:24px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left}tr{break-inside:avoid}thead{display:table-header-group}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Print / Save PDF</button>'+html+'</body></html>');w.document.close();
+}
+async function openPMSettlementStatement(id){const d=await readBackupSnapshot(),x=pmTenantDirectory(d).find(x=>x.settlements.some(m=>m.id===id));if(x)openTenantStatement(x.key);else toast('Settlement not found.')}
+async function openTenantStatements(){
+ const d=await readBackupSnapshot(),items=pmTenantDirectory(d).filter(x=>activeBuilding==='All'||(x.flat?.block||x.m?.block)===activeBuilding).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+ openModal('Tenant financial statements', '<p class="ws-muted">One statement per tenancy, including former tenants. Current invoice balances, not historical bank balances.</p><div class="fg"><label class="fl" for="pm-ts-select">Select tenancy</label><select class="fc" id="pm-ts-select">'+items.map(x=>'<option value="'+esc(x.key)+'">'+esc(x.name+' · '+wsFlat(x.flat)+' · '+(x.m||x.t?.movedOut?'Former':'Active')+' · '+(x.t?.moveIn||x.m?.moveInDate||'Unknown date'))+'</option>').join('')+'</select></div><button class="btn btn-primary btn-full" id="pm-ts-open" '+(!items.length?'disabled':'')+'>View statement</button>');
+ document.getElementById('pm-ts-open').onclick=()=>openTenantStatement(document.getElementById('pm-ts-select').value);
+}
+async function openTenantStatement(key){
+ try{
+ const d=await readBackupSnapshot(),s=pmTenantStatement(d,key),x=s.x,headers=['Invoice','Rent period','Collection month','Rent','Water','Electricity','Cash','Deposit credit','Outstanding'],rows=s.rows.map(r=>[r.id,r.period,r.scheduled,r.rent,r.water,r.elec,r.cash,r.credit,r.balance]);
+ const title=String(x.name)+' · '+wsFlat(x.flat),body='<h2>'+esc(title)+'</h2><p>Current balances · all linked invoices · '+esc(localDate())+'</p>'+(x.warning?'<p class="ws-warning">'+esc(x.warning)+'</p>':'')+'<p>Invoiced '+wsMoney(s.total)+' · Cash recorded '+wsMoney(s.paid)+' · Deposit credits '+wsMoney(s.credit)+' · Outstanding '+wsMoney(s.outstanding)+'</p><p>Deposit on file '+wsMoney(s.deposit)+(s.position?' · Remaining '+(s.position.problem?'Review required':wsMoney(s.position.remaining)):'')+'</p>'+a4Table(headers,rows)+'<h3>Itemized payment records</h3>'+a4Table(['Invoice','Date','Kind','Account','Amount','Reference'],s.payments.map(p=>[p.billId,p.date||'Unknown',p.kind||'rent',p.account||'',money(p.amount),p.reference||'']))+'<p>Itemized payments '+wsMoney(s.detailed)+'; invoice cash '+wsMoney(s.paid)+'. Differences need review; undated legacy cash is not treated as a separate receipt.</p><h3>Verified security deposit receipts</h3>'+a4Table(['Receipt','Date','Account','Amount'],s.receipts.map(r=>[r.id,r.date,r.account,r.amount]))+'<p>Deposit on file is not proof of actual receipt. Booking tokens are separate.</p>'+s.refunds.map(({m,r})=>'<p>Settlement #'+m.id+' · Deductions '+wsMoney(m.deductions)+' · Refund due '+wsMoney(r.due)+' · Recorded paid '+wsMoney(r.paid)+' · Remaining '+wsMoney(r.remaining)+(r.legacyPaid?' · Legacy marked paid; no date':r.unverified?' · Unverified':'')+'</p>').join('');
+ openModal('Tenant statement',body+'<button class="btn btn-primary btn-full" id="pm-ts-print">Print / PDF full statement</button><button class="btn btn-outline btn-full" id="pm-ts-csv">Export invoice CSV</button><button class="btn btn-ghost btn-full" onclick="openTenantStatements()">All tenant statements</button>');
+ document.getElementById('pm-ts-print').onclick=()=>pmPrint('Tenant statement',body);
+ document.getElementById('pm-ts-csv').onclick=()=>pmCSVDownload('Tenant_'+key.replace(':','_'),headers,rows);
+ }catch(e){toast('⚠️ '+e.message)}
+}
+async function openDepositReceipts(month=f3FinanceMonth()){
+ if(!validMonth(month))return toast('Select a valid month');
+ const d=await readBackupSnapshot(),rows=pmDepositReceipts(d).filter(r=>r.date.startsWith(month)&&(activeBuilding==='All'||r.block===activeBuilding));
+ openModal('Security deposit receipts','<div class="fg"><label class="fl">Actual receipt month</label><input type="month" class="fc" value="'+month+'" onchange="openDepositReceipts(this.value)"></div><p class="ws-muted">Only dated booking deposits and non-reversed, user-confirmed accounting vouchers. Tokens and deposit amounts merely on file are excluded.</p><p><strong>'+wsMoney(pmSum(rows,r=>r.amount))+' · '+rows.length+' receipts</strong></p>'+rows.map((r,i)=>'<button class="ws-row" data-pm-receipt="'+i+'"><span><strong>'+esc(r.name+' · '+r.flat)+'</strong><small>'+esc(r.date+' · '+r.account+' · '+r.id)+'</small></span><b>'+wsMoney(r.amount)+' ›</b></button>').join('')+(!rows.length?'<p>No verified receipts in this month.</p>':''));
+ document.querySelectorAll('[data-pm-receipt]').forEach(el=>el.onclick=()=>openPMReceipt(rows[Number(el.dataset.pmReceipt)].id));
+}
+async function openPMReceipt(id){
+ const d=await readBackupSnapshot(),r=pmDepositReceipts(d).find(x=>x.id===id);if(!r)return toast('Receipt no longer valid. Reopen register.');
+ const name=d.settings.find(x=>x.key==='society')?.value||'Property Manager',body='<h2>'+esc(name)+'</h2><h3>Security deposit receipt '+esc(r.id)+'</h3>'+a4Table(['Field','Details'],[['Receipt date',r.date],['Tenant',r.name],['Flat',r.flat],['Amount received',wsMoney(r.amount)],['Payment account',r.account],['Reference',r.reference||'Not recorded'],['Evidence',r.basis]])+'<p>Receipt reflects the recorded deposit transaction, not independent bank verification. Not a rent receipt.</p>';
+ openModal('Deposit receipt',body+'<button class="btn btn-primary btn-full" id="pm-dr-print">Print / Save PDF</button><button class="btn btn-ghost btn-full" onclick="openDepositReceipts()">Back to receipts</button>');
+ document.getElementById('pm-dr-print').onclick=()=>pmPrint('Deposit receipt '+r.id,body);
+}
+// Strict, explicit bank CSV schema. No fuzzy guessing or posting.
+function pmParseCSV(text){
+ if(typeof text!=='string'||text.length>2000000)throw Error('CSV exceeds the 2 MB limit.');
+ text=text.replace(/^\uFEFF/,'');let rows=[],row=[],field='',quoted=false,closed=false;
+ const endField=()=>{row.push(field);field='';closed=false},endRow=()=>{endField();if(row.some(x=>x.trim()))rows.push(row);row=[];if(rows.length>2001)throw Error('Maximum 2,000 transactions per statement.')};
+ for(let i=0;i<text.length;i++){const c=text[i];if(quoted){if(c==='"'){if(text[i+1]==='"'){field+='"';i++}else{quoted=false;closed=true}}else field+=c;continue}
+ if(c===','){endField();continue}if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;endRow();continue}if(closed)throw Error('Malformed CSV after quoted field.');
+ if(c==='"'){if(field)throw Error('Malformed CSV quote.');quoted=true}else field+=c}
+ if(quoted)throw Error('Unclosed CSV quote.');if(field||row.length||closed)endRow();
+ const expected=['date','description','credit','debit','reference'];
+ if(!rows.length||rows[0].map(x=>x.trim().toLowerCase()).join('|')!==expected.join('|'))throw Error('Use the exact CSV header: Date,Description,Credit,Debit,Reference.');
+ const amount=s=>{s=s.trim();if(!s)return 0;if(!/^\d+(\.\d{1,2})?$/.test(s)||!Number.isSafeInteger(Math.round(Number(s)*100)))throw Error('Amounts must be non-negative numbers without currency symbols or commas.');return money(Number(s))};
+ return rows.slice(1).map((r,i)=>{if(r.length!==5)throw Error('Incorrect column count at row '+(i+2));let date=r[0].trim();if(/^\d\d\/\d\d\/\d{4}$/.test(date)){const [a,b,c]=date.split('/');date=c+'-'+b+'-'+a}const credit=amount(r[2]),debit=amount(r[3]);if(!validDate(date)||Boolean(credit)===Boolean(debit)||r[1].length>1000||r[4].length>300)throw Error('Invalid date, amount or text at row '+(i+2));return {id:i+1,date,description:r[1].trim(),credit,debit,reference:r[4].trim()}});
+}
+function pmBankValidate(s,key){
+ if(!s||s.version!==1||typeof s.account!=='string'||!s.account.trim()||s.account.length>200||!validMonth(s.month)||key!==pmBankKey(s.account,s.month)||!Array.isArray(s.rows)||!s.rows.length||s.rows.length>2000||!Array.isArray(s.matches))throw Error('Invalid bank statement state.');
+ const ids=new Set(),sources=new Set();
+ for(const [i,r] of s.rows.entries())if(r.id!==i+1||!validDate(r.date)||!r.date.startsWith(s.month)||typeof r.description!=='string'||r.description.length>1000||typeof r.reference!=='string'||r.reference.length>300||typeof r.credit!=='number'||typeof r.debit!=='number'||!((pmCashValid(r.credit)&&r.debit===0)||(pmCashValid(r.debit)&&r.credit===0)))throw Error('Invalid bank transaction.');
+ for(const m of s.matches){if(!Number.isSafeInteger(m.rowId)||m.rowId<1||m.rowId>s.rows.length||ids.has(m.rowId)||typeof m.sourceId!=='string'||!m.sourceId||sources.has(m.sourceId)||typeof m.signature!=='string'||m.signature.length>4000||typeof m.at!=='string')throw Error('Invalid or duplicate bank match.');ids.add(m.rowId);sources.add(m.sourceId)}
+ return s;
+}
+function pmBankSources(d){
+ const rows=[],emit=(id,date,account,amount,direction,label,reference='')=>{if(validDate(date)&&pmCashValid(amount)&&String(account||'').trim()&&!/^(cash|unknown|unspecified.*)$/i.test(String(account).trim())){const r={id,date,account:String(account).trim(),amount:money(amount),direction,label,reference:String(reference||'')};r.signature=JSON.stringify(r);rows.push(r)}};
+ for(const b of d.billing)for(const kind of ['rent','water','elec']){
+  const ps=d.payments.filter(p=>p.billId===b.id&&!p.reversedAt&&(p.kind||'rent')===kind),cap=kind==='rent'?money(b.rentPaid):utilityCash(b,kind);
+  if(ps.some(p=>!pmCashValid(p.amount)||p.flatId!=null&&p.flatId!==b.flatId||p.tenantId!=null&&b.tenantId!=null&&p.tenantId!==b.tenantId)||pmSum(ps,p=>money(p.amount))>cap)continue;
+  for(const p of ps)emit('payment:'+p.id,p.date,p.account,p.amount,'credit',kind+' · '+(b.tenantName||'Invoice')+' #'+b.id,p.reference);
+ }
+ for(const r of pmDepositReceipts(d))emit('receipt:'+r.id,r.date,r.account,r.amount,'credit','Deposit · '+r.name+' · '+r.id,r.reference);
+ const book=bkState(d.settings.find(x=>x.key===BOOK_KEY)?.value);
+ for(const b of book.rows){emit('booking:'+b.id+':token',b.tokenDate,b.tokenAccount,b.token,'credit','Booking token · '+b.name,b.tokenReference);if(b.refund)emit('booking:'+b.id+':refund',b.refund.date,b.refund.account,b.refund.amount,'debit','Booking refund · '+b.name,b.refund.reference)}
+ for(const m of d.moveouts){const r=f3Refund(m);if(r.overpaid)continue;for(const [i,p] of r.list.entries())if(!p.reversedAt)emit('refund:'+m.id+':'+i,p.date,p.account,p.amount,'debit','Deposit refund · '+m.tenantName,p.reference)}
+ for(const e of d.expenses)emit('expense:'+e.id,e.paidDate,e.account,e.amount,'debit','Expense · '+(e.vendor||e.category||e.id),e.reference);
+ return rows;
+}
+function pmBankExact(r,c,account){return c.date===r.date&&pmAccount(c.account)===pmAccount(account)&&c.direction===(r.credit?'credit':'debit')&&c.amount===(r.credit||r.debit)}
+function pmBankModel(d,s){
+ const all=pmBankSources(d),byId=new Map(all.map(c=>[c.id,c])),used=new Set();
+ for(const v of d.settings.filter(v=>v.key.startsWith(PM_BANK_PREFIX)))for(const m of pmBankValidate(v.value,v.key).matches)used.add(m.sourceId);
+ const rows=s.rows.map(r=>{const match=s.matches.find(m=>m.rowId===r.id),source=match&&byId.get(match.sourceId);return {r,match,source,valid:!!(source&&source.signature===match.signature&&pmBankExact(r,source,s.account)),candidates:match?[]:all.filter(c=>!used.has(c.id)&&pmBankExact(r,c,s.account))}});
+ return {rows,unmatched:all.filter(c=>c.date.startsWith(s.month)&&pmAccount(c.account)===pmAccount(s.account)&&!s.matches.some(m=>m.sourceId===c.id&&rows.some(z=>z.match===m&&z.valid))),matched:rows.filter(z=>z.valid).length,stale:rows.filter(z=>z.match&&!z.valid).length};
+}
+async function openPhase58Exceptions(month=f3FinanceMonth()){
+ try{
+ if(!validMonth(month))throw Error('Select a valid month.');
+ const d=await readBackupSnapshot(),scope=activeBuilding,ids=new Set(d.flats.filter(f=>scope==='All'||scope===f.block).map(f=>f.id)),bills=d.billing.filter(b=>ids.has(b.flatId)&&invoiceCollectionMonth(b)===month),dir=pmTenantDirectory(d),owned=new Map();
+ for(const x of dir){const s=pmTenantStatement(d,x.key,dir,[]);for(const r of s.rows)owned.set(r.id,(owned.get(r.id)||0)+1)}
+ const unlinked=bills.filter(b=>owned.get(b.id)!==1),legacy=bills.map(b=>{const cash=money(money(b.rentPaid)+utilityCash(b,'water')+utilityCash(b,'elec')),detail=pmSum(d.payments.filter(p=>p.billId===b.id&&!p.reversedAt),p=>money(p.amount));return {b,cash,detail}}).filter(x=>x.cash!==x.detail);
+ const states=scope==='All'?d.settings.filter(v=>v.key.startsWith(PM_BANK_PREFIX)&&v.value.month===month).map(v=>({s:v.value,r:pmBankModel(d,pmBankValidate(v.value,v.key))})):[];
+ openModal('Financial exceptions','<div class="fg"><label class="fl">Scheduled collection month</label><input type="month" class="fc" value="'+month+'" onchange="openPhase58Exceptions(this.value)"></div><p class="ws-muted">Read-only. Verify against source records; nothing is changed automatically.</p><h3>Tenancy attribution · '+unlinked.length+'</h3>'+unlinked.map(b=>'<button class="ws-row" onclick="viewPaymentHistory('+b.id+')"><span><strong>Invoice #'+b.id+' · '+esc(b.tenantName||'Unknown tenant')+'</strong><small>'+esc(invoiceRentalMonth(b))+' · '+(owned.get(b.id)>1?'Multiple owners':'Unresolved owner')+'</small></span><b>Review ›</b></button>').join('')+'<h3>Cash without matching itemized total · '+legacy.length+'</h3>'+legacy.map(({b,cash,detail})=>'<button class="ws-row" onclick="viewPaymentHistory('+b.id+')"><span><strong>Invoice #'+b.id+' · '+esc(b.tenantName||'Unknown tenant')+'</strong><small>Invoice cash '+wsMoney(cash)+' · Itemized '+wsMoney(detail)+'</small></span><b>Review ›</b></button>').join('')+'<h3>Bank matching · all buildings</h3>'+(scope!=='All'?'<p>Switch to All buildings to review shared accounts.</p>':states.length?states.map(({s,r})=>'<p>'+esc(s.account)+' · '+r.matched+'/'+s.rows.length+' matched · '+r.stale+' stale · '+r.unmatched.length+' unmatched app entries</p>').join(''):'<p>No statement imported for this month.</p>')+'<button class="btn btn-outline btn-full" onclick="openBankMatching()">Review bank statements</button><button class="btn btn-outline btn-full" onclick="openFinanceIntegrity()">Review existing integrity checks</button>');
+ }catch(e){toast('⚠️ '+e.message)}
+}
+// All relevant stores are locked in the same transaction; only settings/audit are written.
+// Avoid triggering source-accounting migrations for a non-posting reconciliation.
+function pmBankTx(work){
+ return new Promise((resolve,reject)=>{const tx=db.transaction([...A4_STORES,'settings','auditLog'],'readwrite');let result,err;const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const a={all:s=>req(tx.objectStore(s).getAll()),put:(s,r)=>req(tx.objectStore(s).put(r)),add:(s,r)=>req(tx.objectStore(s).add(r))};tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(err||tx.error||Error('Bank review transaction failed'));tx.onerror=()=>{};Promise.resolve().then(()=>work(a)).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){reject(e)}})});
+}
+async function pmBankChange(account,month,action,input){
+ const key=pmBankKey(account,month);
+ return pmBankTx(async a=>{const d=await a4Read(a),prev=d.settings.find(v=>v.key===key)?.value,now=new Date().toISOString();
+  let s=prev?structuredClone(pmBankValidate(prev,key)):null;
+  if(action==='import'){
+   const next=pmBankValidate({version:1,account,month,rows:input.rows,matches:[]},key);
+   if(s){if(JSON.stringify(s.rows)===JSON.stringify(next.rows))return s;if(!input.replace||input.expected!==JSON.stringify(s))throw Error('A different statement already exists. Explicitly replace it first.');}
+   s=next;
+  }else{
+   if(!s||input.expected!==JSON.stringify(s))throw Error('Statement changed. Reopen it.');
+   if(action==='match'){
+    const row=s.rows.find(r=>r.id===input.rowId),source=pmBankSources(d).find(c=>c.id===input.sourceId);
+    if(!row||!source||source.signature!==input.signature||!pmBankExact(row,source,account)||s.matches.some(m=>m.rowId===row.id)||d.settings.filter(v=>v.key.startsWith(PM_BANK_PREFIX)).some(v=>pmBankValidate(v.value,v.key).matches.some(m=>m.sourceId===source.id)))throw Error('Match is stale, invalid or already used. Reopen statement.');
+    s.matches.push({rowId:row.id,sourceId:source.id,signature:source.signature,at:now});
+   }else if(action==='unmatch'){if(!s.matches.some(m=>m.rowId===input.rowId)||!input.reason?.trim())throw Error('Choose a matched row and enter a reason.');s.matches=s.matches.filter(m=>m.rowId!==input.rowId)}
+   else throw Error('Unknown reconciliation action.');
+  }
+  pmBankValidate(s,key);await a.put('settings',{key,value:s});await a.add('auditLog',{ts:now,action:'bank '+action,entity:'finance',entityId:null,details:{account,month,rowId:input.rowId??null,sourceId:input.sourceId??null,reason:input.reason||'',rows:s.rows.length,replaced:action==='import'&&!!prev}});return s;
+ });
+}
+async function openBankMatching(account='',month=f3FinanceMonth()){
+ try{
+ const d=await readBackupSnapshot(),sources=pmBankSources(d),saved=d.settings.filter(v=>v.key.startsWith(PM_BANK_PREFIX)).map(v=>pmBankValidate(v.value,v.key)),accounts=[...new Map([...sources.map(c=>c.account),...saved.map(s=>s.account)].map(x=>[pmAccount(x),x])).values()].sort();
+ if(!validMonth(month))month=f3FinanceMonth();
+ account=account.trim()||accounts[0]||'';
+ const key=pmBankKey(account,month),s=saved.find(v=>pmBankKey(v.account,v.month)===key),model=s?pmBankModel(d,s):null;
+ const body='<p class="ws-muted">All buildings · actual transaction dates. Matching is a review only; no rent, deposit, or journal posting. One statement per account/month; exact date, direction and amount.</p><div class="fg"><label class="fl">Bank account (exact recorded name)</label><input class="fc" id="pm-bank-account" list="pm-bank-accounts" value="'+esc(account)+'"><datalist id="pm-bank-accounts">'+accounts.map(a=>'<option value="'+esc(a)+'">').join('')+'</datalist></div><div class="fg"><label class="fl">Statement month</label><input type="month" class="fc" id="pm-bank-month" value="'+month+'"></div><button class="btn btn-outline btn-full" id="pm-bank-load">Open account / month</button><div class="fg"><label class="fl">Bank CSV (Date, Description, Credit, Debit, Reference)</label><input type="file" class="fc" id="pm-bank-file" accept=".csv,text/csv,text/plain"></div><button class="btn btn-outline btn-full" id="pm-bank-template">Download CSV template</button><button class="btn btn-primary btn-full" id="pm-bank-import">'+(s?'Import / replace statement':'Import statement')+'</button>';
+ const results=!s?'<p>No statement imported for this account/month.</p>':'<h3>'+esc(s.account)+' · '+esc(s.month)+'</h3><p>Credits '+wsMoney(pmSum(s.rows,r=>r.credit))+' · Debits '+wsMoney(pmSum(s.rows,r=>r.debit))+'</p><p><strong>'+model.matched+' / '+s.rows.length+' matched · '+model.stale+' stale · '+model.unmatched.length+' unmatched app transactions</strong></p>'+model.rows.map(({r,match,source,valid,candidates})=>'<div class="f3-panel" style="margin:8px 0"><strong>'+esc(r.date+' · '+(r.credit?'Credit':'Debit')+' · '+wsMoney(r.credit||r.debit))+'</strong><p>'+esc(r.description+' '+r.reference)+'</p>'+(match?'<p>'+esc(valid?'Matched: '+source.label:'Stale match: underlying record changed')+'</p><button class="btn btn-outline btn-sm" data-pm-unmatch="'+r.id+'">Remove match</button>':candidates.length?'<select class="fc" id="pm-bank-choice-'+r.id+'"><option value="">Select exact candidate…</option>'+candidates.map((c,i)=>'<option value="'+i+'">'+esc(c.label+' · '+c.reference+' · '+c.id)+'</option>').join('')+'</select><button class="btn btn-outline btn-sm" data-pm-match="'+r.id+'">Confirm match</button>':'<p class="ws-muted">No unused exact candidate. Verify original records; no automatic payment.</p>')+'</div>').join('')+'<details><summary>Unmatched app transactions · '+model.unmatched.length+'</summary>'+a4Table(['Date','Description','Direction','Amount'],model.unmatched.map(c=>[c.date,c.label,c.direction,c.amount]))+'</details><button class="btn btn-outline btn-full" id="pm-bank-export">Export match review CSV</button>';
+ openModal('Bank statement matching',body+results+'<p class="ws-muted">Legacy aggregate cash, transfers, fees and other unsupported bank entries remain unmatched until reviewed; matching never creates entries.</p>');
+ const val=id=>document.getElementById(id).value,scope=()=>({a:val('pm-bank-account').trim(),m:val('pm-bank-month')});
+ document.getElementById('pm-bank-load').onclick=()=>{const {a,m}=scope();if(!a||!validMonth(m))return toast('Select account and month');openBankMatching(a,m)};
+ document.getElementById('pm-bank-template').onclick=()=>pmCSVDownload('Bank_statement_template',['Date','Description','Credit','Debit','Reference'],[]);
+ document.getElementById('pm-bank-import').onclick=()=>guarded(async()=>{const {a,m}=scope(),file=document.getElementById('pm-bank-file').files[0];if(!a||!validMonth(m)||!file)throw Error('Select account, month and CSV file.');if(file.size>2000000)throw Error('CSV exceeds 2 MB.');const text=typeof file.text==='function'?await file.text():await new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=()=>no(Error('Could not read file'));f.readAsText(file)}),rows=pmParseCSV(text),previous=saved.find(x=>pmBankKey(x.account,x.month)===pmBankKey(a,m));pmBankValidate({version:1,account:a,month:m,rows,matches:[]},pmBankKey(a,m));
+ const replace=previous&&JSON.stringify(previous.rows)!==JSON.stringify(rows);if(!window.confirm('Import '+rows.length+' transactions? Credits '+wsMoney(pmSum(rows,r=>r.credit))+'; debits '+wsMoney(pmSum(rows,r=>r.debit))+(replace?' Existing matches for this statement will be removed.':'')+'. No payment or journal will be posted.'))return;
+ await pmBankChange(a,m,'import',{rows,replace,expected:JSON.stringify(previous)});toast('Statement saved');openBankMatching(a,m)});
+ if(s){
+ const expected=JSON.stringify(s);
+ document.querySelectorAll('[data-pm-match]').forEach(el=>el.onclick=()=>guarded(async()=>{const rowId=Number(el.dataset.pmMatch),z=model.rows.find(z=>z.r.id===rowId),choice=val('pm-bank-choice-'+rowId);if(choice==='')throw Error('Select the actual transaction.');const c=z.candidates[Number(choice)];await pmBankChange(account,month,'match',{rowId,sourceId:c.id,signature:c.signature,expected});openBankMatching(account,month)}));
+ document.querySelectorAll('[data-pm-unmatch]').forEach(el=>el.onclick=()=>guarded(async()=>{const reason=window.prompt('Reason for removing this match:');if(!reason?.trim())return;await pmBankChange(account,month,'unmatch',{rowId:Number(el.dataset.pmUnmatch),reason,expected});openBankMatching(account,month)}));
+ document.getElementById('pm-bank-export').onclick=()=>pmCSVDownload('Bank_review_'+month,['Date','Description','Credit','Debit','Reference','Status','App source'],model.rows.map(z=>[z.r.date,z.r.description,z.r.credit,z.r.debit,z.r.reference,z.valid?'Matched':z.match?'Stale':'Unmatched',z.match?.sourceId||'']));
+ }
+ }catch(e){toast('⚠️ '+e.message)}
+}
+
 function pmDepositRegister(data,month,scope='All'){
  if(!validMonth(month))throw Error('Choose a valid month');
  const flats=new Map(data.flats.map(f=>[f.id,f])),tenants=new Map(data.tenants.map(t=>[t.id,t])),settlements=new Map(),byTenant=new Map(),accounts=new Map(),events=[],issues=[];
@@ -7472,7 +7662,7 @@ async function openDepositAccount(id){
  openModal('Deposit account',`<div class="f3-panel"><h3>${esc(m.tenantName)}</h3><p class="ws-muted">${esc(m.block)} / ${esc(m.flatNo)} · Vacated ${esc(m.moveOutDate)}</p>
  <div class="ws-review"><dl><dt>Deposit recorded</dt><dd>${wsMoney(m.deposit)}</dd><dt>Deductions (including rent credits)</dt><dd>${wsMoney(m.deductions)}</dd><dt>Refund due per settlement</dt><dd>${wsMoney(r.due)}</dd><dt>Refund recorded paid</dt><dd>${wsMoney(r.paid)}</dd><dt>Remaining refund</dt><dd>${wsMoney(r.remaining)}</dd>${money(m.refund)<0?`<dt>Tenant owes per settlement</dt><dd>${wsMoney(-money(m.refund))}</dd>`:''}</dl></div></div>
  ${r.unverified?'<p class="ws-warning">Historical refund status is unknown. Confirm actual past payouts before recording anything.</p>':''}
- <div class="sh"><span class="st">Rent deposit allocations</span></div>
+ <button class="btn btn-outline btn-full" onclick="openPMSettlementStatement(${id})">Former tenant financial statement →</button><div class="sh"><span class="st">Rent deposit allocations</span></div>
  ${settlementRentCredits(report).map((a,i)=>`<div class="f3-ledger-row"><span><strong>${esc(wsPeriod(a.rentalMonth||a.month)||'Invoice #'+a.billId)}</strong><small>Non-cash rent credit</small></span><strong>${wsMoney(a.amount)}</strong></div>`).join('')||'<p class="ws-muted">No linked monthly allocations.</p>'}
  <button class="btn btn-outline btn-full" onclick="openHistoricalRentCorrection(${id})">Edit rent adjustment</button><button class="btn btn-outline btn-full" onclick="openSettlementCashCorrections(${id})">Convert recorded cash to deposit</button>
  ${settlementRentCredits(m).length?`<button class="btn btn-ghost btn-full" onclick="openDepositReversal(${id})">Reverse a rent credit</button>`:''}
@@ -7584,15 +7774,17 @@ async function f3FinanceReport(type){
 }
 function f3FinanceMonth(){return document.getElementById('f3-month')?.value||localDate().slice(0,7)}
 function f3SettingKey(kind,scope,mk){return 'f3:'+kind+':'+encodeURIComponent(scope)+':'+mk}
-async function f3Snapshot(scope=activeBuilding,month=f3FinanceMonth()){
- const [flats,bills,expenses,payments,moveouts]=await Promise.all(['flats','billing','expenses','payments','moveouts'].map(ga));
+async function f3Snapshot(scope=activeBuilding,month=f3FinanceMonth()){return f3SnapshotFrom(await readBackupSnapshot(),scope,month)}
+function f3SnapshotFrom(data,scope,month){
+ const {flats,billing:bills,expenses,payments,moveouts}=data;
  const ids=new Set(flats.filter(f=>scope==='All'||f.block===scope).map(f=>f.id));
  const b=bills.filter(x=>ids.has(x.flatId)),e=expenses.filter(x=>scope==='All'||x.building===scope),m=moveouts.filter(x=>scope==='All'||x.block===scope);
  const period=f3PeriodTotals(b,e,month),cash=f3CashByDate(b,payments,month);
  const refunds=f3Sum(m.flatMap(x=>f3Refund(x).list).filter(x=>!x.reversedAt&&validDate(x.date)&&x.date.slice(0,7)===month),x=>x.amount);
  // Review snapshot captures exact relevant records, not just aggregate totals.
  const relevantBills=b.filter(x=>invoiceCollectionMonth(x)===month||cash.rows.some(y=>y.bill.id===x.id));
- return {scope,month,period,cash,refunds,fingerprint:JSON.stringify({b:relevantBills,e:e.filter(x=>x.month===month),p:payments.filter(p=>relevantBills.some(x=>x.id===p.billId)),m:m.filter(x=>x.moveOutDate?.slice(0,7)===month||f3Refund(x).list.some(y=>y.date?.slice(0,7)===month))})};
+ const bank=scope==='All'?data.settings.filter(v=>v.key.startsWith(PM_BANK_PREFIX)&&v.value.month===month).map(v=>{const s=pmBankValidate(v.value,v.key),r=pmBankModel(data,s);return {state:s,matched:r.matched,stale:r.stale,unmatched:r.unmatched.map(c=>c.signature)}}):[];
+ return {scope,month,period,cash,refunds,bank,fingerprint:JSON.stringify({bank,b:relevantBills,e:e.filter(x=>x.month===month),p:payments.filter(p=>relevantBills.some(x=>x.id===p.billId)),m:m.filter(x=>x.moveOutDate?.slice(0,7)===month||f3Refund(x).list.some(y=>y.date?.slice(0,7)===month))})};
 }
 async function openReconciliation(){
  const snap=await f3Snapshot(),key=f3SettingKey('recon',snap.scope,snap.month);let prev={};try{prev=JSON.parse(await getSetting(key,'{}'))}catch(_){}
@@ -7611,6 +7803,7 @@ async function openMonthReview(){
  const snap=await f3Snapshot(),key=f3SettingKey('month-review',snap.scope,snap.month);let prev=null;try{prev=JSON.parse(await getSetting(key,'null'))}catch(_){}
  const changed=prev&&prev.fingerprint!==snap.fingerprint;
  openModal('Month-end review',`<div class="f3-panel"><h3>${esc(wsPeriod(snap.month))}</h3><p class="ws-muted">${esc(snap.scope==='All'?'All buildings':snap.scope)}</p><div class="ws-review"><dl><dt>Invoice count</dt><dd>${snap.period.invoiceCount}</dd><dt>Rent invoiced</dt><dd>${wsMoney(snap.period.invoiced)}</dd><dt>Rent cash (invoice period)</dt><dd>${wsMoney(snap.period.rentCash)}</dd><dt>Rent deposit credit</dt><dd>${wsMoney(snap.period.depositCredit)}</dd><dt>Outstanding</dt><dd>${wsMoney(snap.period.outstanding)}</dd><dt>Cash receipts (payment date)</dt><dd>${wsMoney(snap.cash.total)}</dd><dt>Expenses (expense period)</dt><dd>${wsMoney(snap.period.expense)}</dd><dt>Recorded refunds (payment date)</dt><dd>${wsMoney(snap.refunds)}</dd></dl></div></div>
+ <div class="f3-panel"><h3>Bank statement review</h3>${snap.scope!=='All'?'<p>Switch to All buildings to review shared bank accounts.</p>':snap.bank.length?snap.bank.map(b=>'<p>'+esc(b.state.account)+' · '+b.matched+'/'+b.state.rows.length+' matched · '+b.stale+' stale · '+b.unmatched.length+' unmatched app entries</p>').join(''):'<p>No imported bank statements for this month. Review manually before closing.</p>'}<button class="btn btn-outline btn-full" onclick="openBankMatching()">Review bank matches</button></div>
  <p class="ws-warning">${prev?(changed?'Records changed after the last review. Review again.':'Reviewed '+esc(new Date(prev.at).toLocaleString('en-IN'))+'; no detected change.'):'Not yet reviewed.'} This is a review checkpoint, not a posting lock.</p>
  <div class="fg"><label class="fl">Review notes / correction reason</label><textarea class="fc" id="f3-review-note" placeholder="Confirm reconciled figures or explain differences"></textarea></div><label class="f3-check"><input id="f3-review-check" type="checkbox"> I reviewed the figures and any differences.</label>
  <button class="btn btn-primary btn-full" id="f3-review-save">Save month-end review</button>`);
@@ -7619,7 +7812,7 @@ async function openMonthReview(){
   if(!document.getElementById('f3-review-check').checked||!reason)throw Error('Confirm review and enter notes.');
   const fresh=await f3Snapshot(snap.scope,snap.month);if(fresh.fingerprint!==snap.fingerprint)throw Error('Records changed. Reopen month review.');
   const record={at:new Date().toISOString(),note:reason,period:snap.period,cash:snap.cash.total,refunds:snap.refunds,fingerprint:snap.fingerprint};
-  await atomic(['settings','auditLog'],async a=>{await a.put('settings',{key,value:JSON.stringify(record)});await a.add('auditLog',{ts:record.at,action:'month review',entity:'finance',entityId:null,details:{scope:snap.scope,month:snap.month,note:reason,period:snap.period}})});
+  await pmBankTx(async a=>{const current=f3SnapshotFrom(await a4Read(a),snap.scope,snap.month);if(current.fingerprint!==snap.fingerprint)throw Error('Records changed before save. Reopen month review.');await a.put('settings',{key,value:JSON.stringify(record)});await a.add('auditLog',{ts:record.at,action:'month review',entity:'finance',entityId:null,details:{scope:snap.scope,month:snap.month,note:reason,period:snap.period}})});
   toast('Month review saved');openMonthReview();
  });
 }
