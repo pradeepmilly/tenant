@@ -415,16 +415,22 @@ body.dark .f3-hero{background:linear-gradient(145deg,#193449,#185760)}body.dark 
 @media(max-width:380px){.pg{padding-inline:12px}.ni .lbl{font-size:9px}.f3-kpi{padding:11px}.f3-hero{padding:17px}.f3-intro{align-items:flex-start}.f3-intro .fc{font-size:14px}.f3-actions .ws-action{font-size:12px}}
 @media print{body{display:block!important}#main,#hdr,#bnav,#fab,#bldg-bar,#backup-bar{display:none!important}}
 
+
+#lu-screen[hidden]{display:none!important}
+#lu-screen{position:fixed;inset:0;z-index:1500;overflow-y:auto;background:var(--shell,#f1f4f7);color:var(--text,#17263b);padding: max(14px,env(safe-area-inset-top)) 14px max(24px,env(safe-area-inset-bottom));overscroll-behavior:contain}
+.lu-covered #hdr,.lu-covered #main,.lu-covered #bnav,.lu-covered #fab,.lu-covered #backup-bar,.lu-covered #bldg-bar,.lu-covered #modal,.lu-covered #cdialog,.lu-covered #pin-lock{visibility:hidden!important}
+.lu-wrap{max-width:860px;margin:0 auto}.lu-head{display:flex;gap:12px;align-items:center;padding:12px 0 24px}.lu-head>div:nth-child(2){flex:1;min-width:0}.lu-head small,.lu-row small{display:block;font-size:13px;color:var(--muted,var(--gray-500));margin-top:4px;overflow-wrap:anywhere}.lu-mark{background:#13465a;color:white;border-radius:12px;padding:14px;font-weight:900}.lu-wrap h1{font-size:25px;line-height:1.2;margin-bottom:14px}.lu-card{background:var(--paper,white);padding:16px;border-radius:16px;border:1px solid var(--line,#dce3e8);max-width:560px}.lu-tabs,.lu-actions{display:flex;flex-wrap:wrap;gap:6px}.lu-tabs{margin:14px 0}.lu-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}.lu-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--paper,white);border:1px solid var(--line,#dce3e8);border-radius:12px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.lu-row>div:first-child{flex:1;min-width:130px}.lu-kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.lu-kpis>div{padding:12px;background:var(--paper,white);border:1px solid var(--line,#dce3e8);border-radius:10px;font-size:12px}.lu-kpis strong{display:block;font-size:18px;margin-top:5px}.lu-code{font-family:monospace;overflow-wrap:anywhere;background:var(--shell);padding:14px;border:1px solid var(--line);border-radius:10px;margin:14px 0;font-size:17px;user-select:all}.lu-wrap .btn{min-height:44px}.lu-wrap .fc{font-size:16px}.lu-wrap .fg{margin-bottom:12px}#lu-status{color:var(--teal,#087d72);font-weight:700;min-height:22px;margin-top:12px;overflow-wrap:anywhere}#lu-account-btn{max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px!important}#toast{z-index:1600!important}
 </style>
 </head>
 <body>
+<section id="lu-screen" hidden aria-label="Local account workspace"></section>
 
 <div id="hdr">
   <div class="brand-lockup">
     <div class="brand-mark" aria-hidden="true">PM</div>
     <div style="min-width:0"><h1 id="pm-owner-title">Property Manager</h1><div class="sub" id="hdr-sub">Loading workspace…</div></div>
   </div>
-  <div class="hbtns">
+  <div class="hbtns"><button class="hbtn" id="lu-account-btn" onclick="luOpenUsers()" aria-label="Local users" title="Local users">👤 Users</button>
     <button class="hbtn" onclick="wsFind()" title="Find (Ctrl or ⌘ + K)" aria-label="Find in workspace" id="ws-find-button">⌕</button>
     <button class="hbtn" onclick="openBuildingPicker()" aria-label="Switch building" title="Switch Building" id="bldg-btn">🏗</button>
     <button class="hbtn" onclick="toggleDarkMode()" aria-label="Toggle dark mode" title="Dark Mode" id="dark-btn">🌙</button>
@@ -496,7 +502,7 @@ body.dark .f3-hero{background:linear-gradient(145deg,#193449,#185760)}body.dark 
     <div class="ws-more-search"><div class="srch"><span class="srch-ico" aria-hidden="true">⌕</span><input type="search" id="ws-more-filter" aria-label="Filter tools" placeholder="Find a tool, e.g. PDF, Expenses, Backup…" oninput="wsMoreFilter(this.value)"></div>
     <p id="ws-more-count" class="ws-muted" role="status"></p><p id="ws-more-empty" class="ws-muted" hidden>No matching tools. Try a different search.</p></div>
     <div class="sh"><span class="st">Actions</span></div>
-    <div class="more-grid" id="more-actions"><div class="mcard" onclick="openCloudCenter()"><div class="mico">☁️</div><div class="mtxt">Cloud workspace</div><div class="msub" id="pc-status">Local only</div></div><div class="mcard" onclick="openAppStorage()" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAppStorage()}"><div class="mico">⬇</div><div class="mtxt">App &amp; storage</div><div class="msub" id="pm-status">Install, offline &amp; backups</div></div>
+    <div class="more-grid" id="more-actions"><div class="mcard" onclick="openCloudCenter()"><div class="mico">☁️</div><div class="mtxt">Cloud paused</div><div class="msub" id="pc-status">Local database</div></div><div class="mcard" onclick="openAppStorage()" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAppStorage()}"><div class="mico">⬇</div><div class="mtxt">App &amp; storage</div><div class="msub" id="pm-status">Install, offline &amp; backups</div></div>
       <div class="mcard" onclick="doMarkPaid()"><div class="mico">✅</div><div class="mtxt">Mark as Paid</div><div class="msub">Update rent status</div></div>
       <div class="mcard" onclick="doAddNextMonth()"><div class="mico">📅</div><div class="mtxt">Generate Invoices</div><div class="msub">Tenancy-based monthly billing</div></div><div class="mcard" onclick="configureAutoBilling()"><div class="mico">⚙️</div><div class="mtxt">Auto Billing</div><div class="msub">Optional on startup</div></div>
       <div class="mcard" onclick="doOverdueWA()"><div class="mico">💬</div><div class="mtxt">Overdue Alerts</div><div class="msub">WhatsApp reminders</div></div>
@@ -552,7 +558,7 @@ body.dark .f3-hero{background:linear-gradient(145deg,#193449,#185760)}body.dark 
     <div class="sh" style="margin-top:16px"><span class="st">Settings & Data</span></div>
     <div class="more-grid">
       <div class="mcard" onclick="openSettings()"><div class="mico">⚙️</div><div class="mtxt">Settings</div><div class="msub">Society, WA, accounts</div></div>
-      <div class="mcard" onclick="openPinSettings()"><div class="mico">🔐</div><div class="mtxt">App Lock</div><div class="msub">PIN protection</div></div>
+      <div class="mcard" onclick="luOpenUsers()"><div class="mico">👥</div><div class="mtxt">Local users</div><div class="msub">Roles · sign in · staff requests</div></div><div class="mcard" onclick="openPinSettings()"><div class="mico">🔐</div><div class="mtxt">App Lock</div><div class="msub">PIN protection</div></div>
       <div class="mcard" onclick="openNotificationSettings()"><div class="mico">🔔</div><div class="mtxt">Notifications</div><div class="msub">Reminders & alerts</div></div>
       <div class="mcard" onclick="wsDataHealth()"><div class="mico">✓</div><div class="mtxt">Data Health</div><div class="msub">Read-only checks for duplicates and missing links</div></div>
       <div class="mcard" onclick="exportFullBackup()"><div class="mico">💾</div><div class="mtxt">Download Full Backup</div><div class="msub">All buildings · full JSON</div></div>
@@ -740,7 +746,7 @@ const XLSX=(()=>{
 })();
 
 // Application shell: install, offline cache, safe update / storage and first-run setup.
-const PM_VERSION='6.0.0';
+const PM_VERSION='6.1.0';
 let pmInstallPrompt=null,pmRegistration=null,pmReloadForUpdate=false,pmBootReady=false;
 const pmInstalled=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone);
 function pmCanServiceWorker(){return 'serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:'}
@@ -749,7 +755,7 @@ function pmPWAInit(){
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();pmInstallPrompt=e;pmStatus()});
  window.addEventListener('appinstalled',()=>{pmInstallPrompt=null;pmStatus();toast('App installed')});
  window.addEventListener('online',pmStatus);window.addEventListener('offline',pmStatus);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&db&&tab==='dash'&&!mutationBusy&&!document.getElementById('modal')?.classList.contains('open')&&!document.getElementById('cdialog')?.classList.contains('open'))renderDash().catch(console.warn)});
+ document.addEventListener('visibilitychange',()=>{if(luIsOwner()&&!document.hidden&&db&&tab==='dash'&&!mutationBusy&&!document.getElementById('modal')?.classList.contains('open')&&!document.getElementById('cdialog')?.classList.contains('open'))renderDash().catch(console.warn)});
  if(pmCanServiceWorker()){
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(pmReloadForUpdate)location.reload();else pmStatus()});
   navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).then(reg=>{
@@ -763,13 +769,13 @@ function pmPWAInit(){
 async function pmInstall(){
  if(pmInstalled())return toast('Already running as an installed app');
  if(pmInstallPrompt){const d=pmInstallPrompt;pmInstallPrompt=null;await d.prompt();const choice=await d.userChoice;if(choice.outcome==='accepted')toast('Installation requested');pmStatus();return}
- openModal('Install Property Manager',`<p class="ws-muted">Open the deployed HTTPS website in your browser. This is a Progressive Web App (PWA), not an App Store or Play Store binary.</p><div class="f3-panel"><h3>iPhone / iPad</h3><p>Safari → Share → Add to Home Screen → Open as Web App → Add.</p></div><div class="f3-panel"><h3>Android</h3><p>Chrome menu → Install app / Add to home screen.</p></div><div class="f3-panel"><h3>Windows</h3><p>Open in Edge or Chrome and use the browser’s Install app command.</p></div><p class="ws-warning">Each device has its own local storage. Connect the same owner cloud workspace on each device for optional synchronization; otherwise use full JSON export and restore.</p><button class="btn btn-primary btn-full" onclick="openCloudCenter()">Cloud workspace</button><button class="btn btn-outline btn-full" onclick="openAppStorage()">App & storage controls</button>`);
+ openModal('Install Property Manager',`<p class="ws-muted">Open the deployed HTTPS website in your browser. This is a Progressive Web App (PWA), not an App Store or Play Store binary.</p><div class="f3-panel"><h3>iPhone / iPad</h3><p>Safari → Share → Add to Home Screen → Open as Web App → Add.</p></div><div class="f3-panel"><h3>Android</h3><p>Chrome menu → Install app / Add to home screen.</p></div><div class="f3-panel"><h3>Windows</h3><p>Open in Edge or Chrome and use the browser’s Install app command.</p></div><p class="ws-warning">Each device has its own local storage. Each device has independent local records; use full JSON export and restore when transferring data.</p><button class="btn btn-primary btn-full" onclick="openCloudCenter()">Cloud workspace</button><button class="btn btn-outline btn-full" onclick="openAppStorage()">App & storage controls</button>`);
 }
 async function openAppStorage(){
  let estimate=null,persistent=null;try{estimate=await navigator.storage?.estimate?.();persistent=await navigator.storage?.persisted?.()}catch(_){}
  const mb=n=>Number.isFinite(n)?(n/1048576).toFixed(1)+' MB':'Unknown';
  openModal('App & storage',`<div class="ws-review"><dl><dt>Version</dt><dd>${PM_VERSION}</dd><dt>Installation</dt><dd>${pmInstalled()?'Standalone app':'Browser'}</dd><dt>Connection</dt><dd>${navigator.onLine?'Online':'Offline'}</dd><dt>Offline app cache</dt><dd>${navigator.serviceWorker?.controller?'Active':pmRegistration?'Preparing':'Not available'}</dd><dt>Device data usage</dt><dd>${mb(estimate?.usage)}</dd><dt>Browser storage quota</dt><dd>${mb(estimate?.quota)}</dd><dt>Persistent storage</dt><dd>${persistent===true?'Granted':persistent===false?'Not granted':'Unknown'}</dd></dl></div>
- <p class="ws-warning">Local data is private to this device/browser profile, but is not encrypted by this app. Clearing site data, private browsing, uninstalling or storage eviction can remove records. Use JSON backups regularly. Cloud sync is optional and does not start until you connect your workspace.</p><button class="btn btn-primary btn-full" onclick="openCloudCenter()">Cloud workspace</button>
+ <p class="ws-warning">Local data is private to this device/browser profile, but is not encrypted by this app. Clearing site data, private browsing, uninstalling or storage eviction can remove records. Use JSON backups regularly. Cloud database synchronization is paused in v6.1.</p><button class="btn btn-primary btn-full" onclick="openCloudCenter()">Cloud workspace</button>
  <button class="btn btn-primary btn-full" onclick="pmInstall()">Install app</button>
  <button class="btn btn-outline btn-full" onclick="pmPersist()">Request persistent storage</button>
  <button class="btn btn-outline btn-full" onclick="exportFullBackup()">Download full JSON backup</button><button class="btn btn-outline btn-full" onclick="openFullRestore()">Restore full JSON backup</button><button class="btn btn-outline btn-full" onclick="pmUpdate()">${pmRegistration?.waiting?'Apply downloaded update':'Check for app update'}</button><button class="btn btn-ghost btn-full" onclick="pmLockNow()">Lock app now</button>`);
@@ -797,7 +803,8 @@ async function pmUpdate(){
   else toast('No newer update detected for this deployment.');
  }catch(e){toast('Update check failed: '+(e.message||'Try again online'))}finally{pmUpdateBusy=false;pmStatus()}
 }
-function pmLockNow(){if(!localStorage.getItem('tms_pin'))return openPinSettings();if(mutationBusy||fullRestoreRunning)return toast('Finish the current operation first');closeModal();checkPinOnLoad()}
+function pmLockNowLegacy(){if(!localStorage.getItem('tms_pin'))return openPinSettings();if(mutationBusy||fullRestoreRunning)return toast('Finish the current operation first');closeModal();checkPinOnLoad()}
+function pmLockNow(){if(luEnabled())return luLock();return pmLockNowLegacy()}
 async function pmFirstRun(){
  const records=await readBackupSnapshot();
  if(records.settings.some(r=>r.key==='pm:onboarding'&&r.value==='1'))return;
@@ -811,7 +818,7 @@ async function pmFirstRun(){
  <div class="fg"><label class="fl" for="pm-buildings">Building / block names (optional)</label><input class="fc" id="pm-buildings" maxlength="300" placeholder="e.g. Block A, Block B"></div>
  <div class="fg"><label class="fl" for="pm-accounts">Payment accounts</label><input class="fc" id="pm-accounts" maxlength="300" value="Cash,Bank,UPI"></div>
  <div class="fg"><label class="fl" for="pm-rent-mode">Rent collection schedule</label><select class="fc" id="pm-rent-mode"><option value="postpaid">Postpaid — January rent due in February</option><option value="prepaid">Prepaid — January rent due in January</option></select></div><div class="fg"><label class="fl" for="pm-rent-day">Rent due day (1–28)</label><input class="fc" id="pm-rent-day" type="number" min="1" max="28" value="1"></div>
- <button class="btn btn-primary btn-full" id="pm-start">Create empty workspace</button><button class="btn btn-outline btn-full" onclick="openFullRestore()">Restore existing full JSON backup</button><button class="btn btn-outline btn-full" onclick="openCloudCenter()">Connect existing cloud workspace</button><p class="ws-muted">No sample tenants, buildings, invoices or cash balances are created. You can edit settings later.</p>`);
+ <button class="btn btn-primary btn-full" id="pm-start">Create empty workspace</button><button class="btn btn-outline btn-full" onclick="openFullRestore()">Restore existing full JSON backup</button><p class="ws-muted">No sample tenants, buildings, invoices or cash balances are created. You can edit settings later.</p>`);
  document.getElementById('pm-start').onclick=()=>guarded(async()=>{
   const name=document.getElementById('pm-owner').value.trim(),blocks=document.getElementById('pm-buildings').value.split(',').map(x=>x.trim()).filter(Boolean),accounts=document.getElementById('pm-accounts').value.split(',').map(x=>x.trim()).filter(Boolean);
   const mode=document.getElementById('pm-rent-mode').value,day=Number(document.getElementById('pm-rent-day').value);if(!Number.isInteger(day)||day<1||day>28)throw Error('Rent due day must be 1 to 28');
@@ -1224,11 +1231,21 @@ function invoiceTenantName(b,tenants){return billOwner(b,tenants)?.name||(b.tena
 function rentForStay(rent,t,month){return pmRentParts(t,month,rent).total}
 function jsAttr(v){return esc(JSON.stringify(String(v))).replace(/'/g,'&#39;')}
 // Multi-store operations are committed as a unit, and resolve only after commit.
-function atomic(stores,work){
- // Keep the source write, accounting source projection, and journal corrections in one transaction.
- const syncAccounting=stores.some(st=>A4_STORES.includes(st));
+function atomic(stores,work,action=null){
+ let actor;try{actor=luPermit(action)}catch(e){return Promise.reject(e)}
+ const named=!!actor.id, staff=actor.role!=='owner',syncAccounting=stores.some(st=>A4_STORES.includes(st));
  if(syncAccounting)stores=[...new Set([...stores,...A4_STORES,'settings'])];
- return new Promise((res,rej)=>{const tx=db.transaction(stores,'readwrite');let result,err;tx.oncomplete=()=>{res(result);pcTrackWrite()};tx.onabort=()=>rej(err||tx.error||new Error('Transaction aborted'));tx.onerror=()=>{};const req=(r)=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const api={get:(st,id)=>req(tx.objectStore(st).get(id)),all:st=>req(tx.objectStore(st).getAll()),add:(st,d)=>req(tx.objectStore(st).add(d)),put:(st,d)=>req(tx.objectStore(st).put(d)),del:(st,id)=>req(tx.objectStore(st).delete(id)),clear:st=>req(tx.objectStore(st).clear())};Promise.resolve().then(()=>work(api)).then(async v=>{if(syncAccounting){await bkGuardSourceWrite(api);await a4AfterSourceWrite(api);}return v}).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){rej(e)}})});
+ if(named)stores=[...new Set([...stores,'auditLog'])];
+ return new Promise((res,rej)=>{const tx=db.transaction(stores,'readwrite');luTxCount++;let result,err,explicit=0,changes=[],internal=false;
+ tx.oncomplete=()=>{luTxCount--;res(result);pcTrackWrite()};tx.onabort=()=>{luTxCount--;rej(err||tx.error||new Error('Transaction aborted'))};tx.onerror=()=>{};
+ const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+ const write=async(st,verb,data)=>{luSameActor(actor);
+ if(staff&&!((st==='auditLog'&&verb==='add')||(internal&&st==='settings'&&verb==='put'&&data?.key===A4_KEY)||((LU_WRITES[action]||[]).includes(st)&&['add','put'].includes(verb))))throw Error('Your role cannot change '+st+'.');
+ if(named&&st==='auditLog'&&['add','put'].includes(verb)){data=luStamp(data,actor);explicit++}
+ const store=tx.objectStore(st),r=verb==='clear'?store.clear():verb==='del'?store.delete(data):store[verb](data),id=await req(r);
+ if(st!=='auditLog')changes.push({store:st,operation:verb,id:verb==='del'?data:id});return id};
+ const api={get:(st,id)=>req(tx.objectStore(st).get(id)),all:st=>req(tx.objectStore(st).getAll()),add:(st,d)=>write(st,'add',d),put:(st,d)=>write(st,'put',d),del:(st,id)=>write(st,'del',id),clear:st=>write(st,'clear')};
+ Promise.resolve().then(()=>work(api)).then(async v=>{if(syncAccounting){internal=true;await bkGuardSourceWrite(api);await a4AfterSourceWrite(api);internal=false;}luSameActor(actor);if(named&&changes.length&&!explicit)await api.add('auditLog',{ts:new Date().toISOString(),action:'transaction',entity:changes[0].store,entityId:changes[0].id??null,details:{note:changes.length+' record change(s)',changes:changes.slice(0,100)}});return v}).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){rej(e)}})});
 }
 let mutationBusy=false;
 async function guarded(task){if(mutationBusy){toast('Please wait for the current operation');return}mutationBusy=true;try{return await task()}catch(e){console.error(e);toast('⚠️ '+(e.message||'Operation failed'))}finally{mutationBusy=false}}
@@ -1244,7 +1261,7 @@ async function recordRentPayment(billId,amount,account,date,reference=''){
   await a.put('billing',updated);
   await a.add('auditLog',{ts:new Date().toISOString(),action:'payment',entity:'billing',entityId:billId,details:{amount:amt,account,date,reference:String(reference||'').trim()}});
   return updated;
- });
+ },'rent');
 }
 async function settleRent(billId,account,date){const b=await g('billing',billId);if(!b)throw new Error('Invoice not found');if(rentBalance(b)===0)return b;return recordRentPayment(billId,rentBalance(b),account||b.account||'Cash',date||localDate())}
 
@@ -1258,7 +1275,7 @@ function wsModalState(){
  modal.inert=confirmOpen;
 }
 function openModal(title,html){
- if(fullRestoreRunning)return;
+ if(!luIsOwner()||fullRestoreRunning)return;
  releaseBackupLinks();
  const modal=document.getElementById('modal');
  if(!modal.classList.contains('open'))wsReturnFocus=document.activeElement;
@@ -1759,7 +1776,7 @@ async function saveNotice(id,date,period,expected){
   if(!date&&bkPending(await bkRead(a),t.flatId))throw Error('Incoming booking exists. Cancel or resolve the booking before withdrawing this notice.');
   const next={...t,noticeGivenDate:date||'',noticePeriod:date?period:t.noticePeriod,updatedAt:new Date().toISOString()};
   await a.put('tenants',next);await a.add('auditLog',{ts:next.updatedAt,action:date?'record notice':'cancel notice',entity:'tenant',entityId:id,details:{before:t.noticeGivenDate||'',after:date,period:next.noticePeriod}});return next;
- });
+ },'notice');
 }
 async function openNotice(id){
  const t=await g('tenants',id);if(!t||t.movedOut)return toast('Active tenant not found');
@@ -1907,7 +1924,7 @@ async function applyRentDeposit(id,input,expected){
   const now=new Date().toISOString(),credit={amount,date:localDate(),createdAt:now,reason};
   const next=normalizeBill({...b,tenantId:t.id,tenantName:t.name,rentDepositApplied:money(money(b.rentDepositApplied)+amount),noticeDepositCredits:[...(b.noticeDepositCredits||[]),credit],updatedAt:now},day);
   await a.put('billing',next);await a.add('auditLog',{ts:now,action:'active rent deposit adjustment',entity:'billing',entityId:id,details:{tenantId:t.id,month:b.month,amount,reason,depositBefore:p.remaining,depositAfter:money(p.remaining-amount)}});return next;
- });
+ },'deposit');
 }
 async function openRentDeposit(id){
  try{
@@ -2830,24 +2847,14 @@ async function runDataRepair(){
 }
 
 async function viewAuditLog(){
-  const logs=await ga('auditLog');
-  logs.sort((a,b)=>String(b.ts||'').localeCompare(String(a.ts||'')));
-  const recent=logs.slice(0,100);
-  const actionColor={create:'var(--green)',edit:'var(--amber)',delete:'var(--red)',payment:'var(--teal)'};
-  openModal('📋 Audit Log',`
-    <div style="font-size:11px;color:var(--gray-400);margin-bottom:8px">${logs.length} entries (showing last 100)</div>
-    ${recent.length===0?`<div class="empty"><div class="eico">📋</div><div class="etitle">No audit entries yet</div></div>`:''}
-    ${recent.map(l=>`
-      <div style="display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--gray-100);font-size:12px;align-items:flex-start">
-        <span style="background:${actionColor[l.action]||'var(--gray-400)'};color:white;border-radius:4px;padding:1px 6px;font-size:10px;font-weight:700;flex-shrink:0;margin-top:2px">${(l.action||'').toUpperCase()}</span>
-        <div style="flex:1">
-          <div style="font-weight:700;color:var(--gray-700)">${esc(l.entity)} #${l.entityId}</div>
-          <div style="color:var(--gray-500)">${l.details?.note||''}</div>
-        </div>
-        <div style="color:var(--gray-400);flex-shrink:0;font-size:10px">${l.ts?l.ts.replace('T',' ').slice(0,16):''}</div>
-      </div>`).join('')}
-    ${logs.length>100?`<div style="text-align:center;padding:8px;font-size:11px;color:var(--gray-400)">Showing 100 of ${logs.length}</div>`:''}
-  `);
+ if(!luIsOwner())return;
+ const logs=await ga('auditLog');logs.sort((a,b)=>String(b.ts||'').localeCompare(String(a.ts||''))||Number(b.id||0)-Number(a.id||0));
+ const actors=[...new Map(logs.map(l=>[l.actorId||'legacy',l.actorName||'Legacy · user not recorded'])).entries()];
+ openModal('Activity history',luField('Search operations, user or record','lu-audit-search','search','placeholder="Search activity"')+luSelect('User','lu-audit-user',[['','All users'],...actors])+ '<div id="lu-audit-results"></div>');
+ const search=document.getElementById('lu-audit-search'),user=document.getElementById('lu-audit-user'),out=document.getElementById('lu-audit-results');
+ if(!search||!user||!out)return;
+ const draw=()=>{const q=search.value.toLowerCase().trim(),u=user.value,rows=logs.filter(l=>(!u||u===(l.actorId||'legacy'))&&[l.action,l.entity,l.entityId,l.actorName,l.details?.note,l.ts].join(' ').toLowerCase().includes(q)),recent=rows.slice(0,100);out.innerHTML='<p class="ws-muted">'+rows.length+' matching entries · latest '+recent.length+' shown</p>'+recent.map(l=>{let detail='';try{detail=JSON.stringify(l.details??{},null,2)}catch(_){}return '<div class="lu-row"><div><strong>'+esc(l.action||'Activity')+' · '+esc(l.entity||'')+' #'+esc(l.entityId??'')+'</strong><small>'+esc(l.actorName||'Legacy · user not recorded')+' · '+esc(LU_ROLES[l.actorRole]||l.actorRole||'')+' · '+esc(String(l.ts||'').replace('T',' ').slice(0,16))+'</small><small>'+esc(l.details?.note||'')+'</small>'+(detail&&detail!=='{}'?'<details><summary>Recorded details</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;font-size:12px">'+esc(detail.slice(0,6000))+(detail.length>6000?'… (preview shortened)':'')+'</pre></details>':'')+'</div></div>'}).join('')+(rows.length?'':'<p>No matching activity.</p>')};
+ search.oninput=user.onchange=draw;draw();
 }
 
 // All recognised setting keys and their defaults
@@ -2902,7 +2909,7 @@ async function importSettings(input){
 // ═══════════════════════════════════════════
 // EXCEL EXPORT
 // ═══════════════════════════════════════════
-async function exportExcel(){
+async function exportExcel(){if(!luIsOwner())return toast('Owner access required.');
   toast('⏳ Preparing export…');
   const exportRentPolicy=await rentPolicy();const allFlats=await ga('flats');
   // Full backup — always exports every building's data, regardless of the
@@ -3061,7 +3068,7 @@ async function downloadImportTemplate(){
   toast('✅ Template downloaded!');
 }
 
-async function handleImportFile(input){
+async function handleImportFile(input){if(!luIsOwner())return toast('Owner access required.');
   const file=input.files[0];
   if(!file){return}
   input.value=''; // reset so same file can be re-imported if needed
@@ -3085,7 +3092,7 @@ function xlsxSheetToObjects(wb, sheetName){
   return XLSX.utils.sheet_to_json(ws,{defval:''});
 }
 
-async function runImport(wb){return guarded(async()=>{
+async function runImport(wb){if(!luIsOwner())return toast('Owner access required.');return guarded(async()=>{
  const result=await atomic(BACKUP_STORES,async a=>{
   const st=await a4Read(a);if(a4State(st).active||(await a.get('settings',BOOK_KEY))?.value?.rows?.length)throw Error('Spreadsheet migration is available before accounting activation or bookings. Use full JSON restore for an existing workspace.');
   const ga=a.all,g=a.get,add=a.add,put=a.put,del=a.del;
@@ -4482,7 +4489,7 @@ function readBackupSnapshot(){
   }
  });
 }
-async function exportFullBackup(){
+async function exportFullBackup(){if(!luIsOwner())return toast('Owner access required.');
  openModal('Download full backup',`<p class="ws-muted">All buildings, records and documents. This file contains private information and is not encrypted.</p>
  <p id="backup-download-status" role="status">Preparing backup…</p>
  <a id="backup-download-link" class="btn btn-primary btn-full" style="text-decoration:none" hidden>Download JSON backup</a>
@@ -4536,7 +4543,7 @@ function backupLinkWarnings(records){
  records.documents.filter(r=>r.tenantId!=null&&!tenants.has(r.tenantId)).length;
  return count;
 }
-function openFullRestore(){
+function openFullRestore(){if(!luIsOwner())return toast('Owner access required.');
  if(pcBusy)return toast("Wait for cloud synchronization to finish.");pcPauseForRestore();
  openModal('Restore full JSON backup',`<p class="ws-muted">Choose the full JSON backup from your iPhone Files app, iCloud Drive or computer. It will be validated before any changes.</p>
  <div class="fg"><label class="fl" for="restore-full-file">Select backup file (.json)</label>
@@ -4549,7 +4556,7 @@ function readBackupFile(file){
  if(typeof file.text==='function')return file.text();
  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error||new Error('Cannot read file'));reader.readAsText(file)});
 }
-async function restoreFullBackup(input){
+async function restoreFullBackup(input){if(!luIsOwner())return toast('Owner access required.');
  const file=input.files?.[0];input.value='';if(!file)return;
  const error=document.getElementById('restore-file-error');input.disabled=true;error.textContent='Checking backup…';
  try{
@@ -4564,6 +4571,7 @@ async function restoreFullBackup(input){
 // external promises or user interaction inside the transaction (important on Safari).
 // The safety snapshot must still match the database, including changes from other tabs.
 function replaceBackupAtomically(records,safetyRecords){
+ let actor;try{actor=luRequireOwner()}catch(e){return Promise.reject(e)}
  return new Promise((resolve,reject)=>{
   const tx=db.transaction(BACKUP_STORES,'readwrite');let failure,remaining=BACKUP_STORES.length;
   const current={};
@@ -4573,11 +4581,13 @@ function replaceBackupAtomically(records,safetyRecords){
   function watch(req){req.onerror=()=>{failure=req.error||new Error('Database write failed')};return req;}
   function replaceAll(){
    try{
+    luSameActor(actor);
     if(BACKUP_STORES.some(st=>JSON.stringify(current[st])!==JSON.stringify(safetyRecords[st])))throw new Error('Local data changed after the safety backup. Prepare and save a fresh safety backup.');
     for(const st of BACKUP_STORES){
      const store=tx.objectStore(st);watch(store.clear());
      for(const row of records[st])watch(store.add(row));
     }
+    if(actor.id)watch(tx.objectStore('auditLog').add(luStamp({ts:new Date().toISOString(),action:'restore',entity:'database',entityId:null,details:{note:'Full JSON backup restored; prior history retained in safety copy.'}},actor)));
    }catch(e){abort(e)}
   }
   for(const st of BACKUP_STORES){
@@ -4737,6 +4747,7 @@ function unlockApp(){
 function pinForgot(){toast('PIN recovery is not available. Keep your backup and PIN in a safe place.');}
 
 function checkPinOnLoad(){
+  if(luEnabled())return;
   const pin=localStorage.getItem('tms_pin');
   if(pin){
     _pinMode='unlock';_pinBuffer='';updatePinDots();
@@ -4746,6 +4757,7 @@ function checkPinOnLoad(){
 }
 
 async function openPinSettings(){
+  if(luEnabled())return luOpenUsers();
   const hasPin=!!localStorage.getItem('tms_pin');
   openModal('🔐 App Lock',`
     <div style="background:var(--blue-lt);border-radius:9px;padding:11px 13px;margin-bottom:14px;font-size:13px;color:var(--blue)">
@@ -6338,7 +6350,7 @@ async function openNotificationSettings(){
 // ═══════════════════════════════════════════
 // GOOGLE DRIVE AUTO-BACKUP
 // ═══════════════════════════════════════════
-async function openDriveBackupSettings(){
+async function openDriveBackupSettings(){if(!luIsOwner())return toast('Owner access required.');
   openModal('☁️ Google Drive Backup',`
     <div style="background:var(--amber-lt);border-radius:9px;padding:11px 13px;margin-bottom:14px;font-size:12px;color:var(--amber);font-weight:700">
       ⚠️ Direct Drive sync is not available in this version
@@ -6820,7 +6832,7 @@ function dataURLtoBlob(dataURL,mime){
 
 // Export documents as JSON — includes full base64 file data.
 // Pass a tenantId to export only that tenant's docs; omit for all docs.
-async function exportDocuments(tenantId){
+async function exportDocuments(tenantId){if(!luIsOwner())return toast('Owner access required.');
   toast('⏳ Preparing document export…');
   const allDocs=await ga('documents');
   const docs=tenantId?allDocs.filter(d=>d.tenantId===tenantId):allDocs;
@@ -6993,19 +7005,21 @@ async function reconcileMoveoutStatuses(){
 
 // ═══════════════════════════════════════════
 async function init(){
-  wsSetup();
-  applyDarkMode();        // apply dark mode before anything renders
-  checkPinOnLoad();       // show PIN screen if set
-  await initDB();
-  try{await pmFirstRun()}catch(e){console.warn(e);toast("Setup could not open; existing data unchanged")}pmPWAInit();
+  wsSetup();applyDarkMode();await initDB();luInit();pmPWAInit();
+  if(!luEnabled()){checkPinOnLoad();luOwnerStarted=true;await luBootOwner()}
+}
+async function luBootOwner(){
+  if(!luIsOwner())return;
+  try{await pmFirstRun()}catch(e){console.warn(e);toast("Setup could not open; existing data unchanged")}
   updateBuildingBar();
-  pcInit();
+  pcSetStatus('Cloud paused · local database');
   await bkRunAuto();renderDash();
   let countdownDay=localDate();
-  const updateCountdown=()=>{const now=localDate();if(now!==countdownDay){countdownDay=now;refresh();scheduleNotifications().catch(console.warn)}bkRunAuto().catch(console.warn)};
+  const updateCountdown=()=>{if(!luIsOwner())return;const now=localDate();if(now!==countdownDay){countdownDay=now;refresh();scheduleNotifications().catch(console.warn)}bkRunAuto().catch(console.warn)};
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateCountdown()});
   setInterval(updateCountdown,60000);
   setTimeout(async()=>{
+    if(!luIsOwner())return;
     // Reconcile flat statuses: if a flat has a moveout record but no active tenant, mark it Vacant
     // Do not infer occupancy from matching tenant names; use explicit move-out workflow.
     checkBackupReminder();
@@ -7042,7 +7056,7 @@ const wsRoutes=[
  ['Renewals due','Tenants · sort by agreement end','expiry expired leases agreement','wsOpenRenewals()'],
  ['Move-out history','Tenants · settlement reports and refunds','vacated pdf deposit refund print share','viewMoveOutHistory()'],
  ['Download full backup','Data · all buildings and documents (JSON)','download export data json transfer','exportFullBackup()'],
- ['Cloud workspace','Cloud · sign in and synchronize','cloud supabase login sync backup','openCloudCenter()'],
+ ['Local users','Users · account access and requests','login role owner accountant manager viewer','luOpenUsers()'],
  ['Restore full backup','Data · import a full JSON backup','restore import data json transfer','openFullRestore()'],
  ['Backup & Restore Settings','Data · reminder and backup history','backup schedule history','openBackupSettings()'],
  ['Maintenance requests','Operations · view and update requests','complaints repair tasks','viewMaintenance()'],
@@ -7089,7 +7103,7 @@ async function renderDash(){
  document.getElementById('pm-owner-title').textContent=society;document.getElementById('hdr-sub').textContent=label+' · '+society;
  document.getElementById('dash-content').innerHTML=`
  <div class="f3-intro"><div><h2>Overview</h2><p>${esc(wsPeriod(mk))} · ${esc(society)}</p></div><button class="btn btn-outline" onclick="openBuildingPicker()">${esc(label)} ▾</button></div>
- <button class="btn btn-outline btn-full" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;text-align:left" onclick="openCloudCenter()"><span>☁️ Cloud workspace<br><small class="ws-muted" id="pc-dash-status">${esc(pcStatusText)}</small></span><span>›</span></button>
+ <button class="btn btn-outline btn-full" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;text-align:left" onclick="luOpenUsers()"><span>👥 Local users &amp; access<br><small class="ws-muted">Shared device · Cloud paused</small></span><span>›</span></button>
  <section class="f3-hero"><div class="f3-hero-row"><div><p>Rent received · current collection month</p><div class="f3-hero-number">${wsMoney(t.rentCash)}</div><small>${wsMoney(t.invoiced)} invoiced</small></div><button class="btn" onclick="wsDueBilling()">Billing →</button></div>
  <div class="f3-progress" role="progressbar" aria-label="Rent settled by cash and deposit" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(cashpct+creditpct)}"><div class="cash" style="width:${cashpct}%"></div><div class="credit" style="width:${creditpct}%"></div></div>
  <div class="f3-hero-row"><small>Cash ${Math.round(cashpct)}% · Rent adjusted from deposit ${wsMoney(t.depositCredit)}</small><small>${wsMoney(t.outstanding)} outstanding</small></div></section>
@@ -7619,7 +7633,8 @@ async function openPhase58Exceptions(month=f3FinanceMonth()){
 // All relevant stores are locked in the same transaction; only settings/audit are written.
 // Avoid triggering source-accounting migrations for a non-posting reconciliation.
 function pmBankTx(work){
- return new Promise((resolve,reject)=>{const tx=db.transaction([...A4_STORES,'settings','auditLog'],'readwrite');let result,err;const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const a={all:s=>req(tx.objectStore(s).getAll()),put:(s,r)=>req(tx.objectStore(s).put(r)),add:(s,r)=>req(tx.objectStore(s).add(r))};tx.oncomplete=()=>{resolve(result);pcTrackWrite()};tx.onabort=()=>reject(err||tx.error||Error('Bank review transaction failed'));tx.onerror=()=>{};Promise.resolve().then(()=>work(a)).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){reject(e)}})});
+ let actor;try{actor=luRequireOwner()}catch(e){return Promise.reject(e)}
+ return new Promise((resolve,reject)=>{const tx=db.transaction([...A4_STORES,'settings','auditLog'],'readwrite');let result,err;const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const a={all:s=>req(tx.objectStore(s).getAll()),put:(s,r)=>req(tx.objectStore(s).put(r)),add:(s,r)=>req(tx.objectStore(s).add(s==='auditLog'&&actor.id?luStamp(r,actor):r))};tx.oncomplete=()=>{resolve(result);pcTrackWrite()};tx.onabort=()=>reject(err||tx.error||Error('Bank review transaction failed'));tx.onerror=()=>{};Promise.resolve().then(()=>work(a)).then(v=>{result=v},e=>{err=e;try{tx.abort()}catch(_){reject(e)}})});
 }
 async function pmBankChange(account,month,action,input){
  const key=pmBankKey(account,month);
@@ -8653,7 +8668,7 @@ async function bkTryAutoTx(a,flatId){
 }
 let bkSweepBusy=false;
 async function bkRunAuto(){
- if(bkSweepBusy||mutationBusy||!db)return false;bkSweepBusy=true;let activated=0;
+ if(!luIsOwner()||bkSweepBusy||mutationBusy||!db)return false;bkSweepBusy=true;let activated=0;
  try{
   const state=await bkGet(),tenants=await ga('tenants'),flats=await ga('flats');
   for(const b of state.rows.filter(x=>x.status==='pending'&&x.autoActivate)){
@@ -8837,6 +8852,7 @@ function pcPlan(meta,localHash,remoteRevision){
  return localHash===meta.baseHash?'pull':'conflict';
 }
 async function pcFetch(url,config,body,token=null){
+ if(PM_VERSION==='6.1.0')throw Error('Cloud database synchronization is paused.');
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),25000);
  try{
   const r=await fetch(config.url+url,{method:'POST',headers:{'Content-Type':'application/json','apikey':config.key,...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:ctrl.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
@@ -8923,7 +8939,7 @@ async function pcSyncCore({manual=false}={}){
  pcSetStatus('Conflict · review required');return 'conflict';
 }
 async function pcSync(manual=false){try{return await pcExclusive(()=>pcSyncCore({manual}))}catch(e){pcSetStatus(pcSession?'Sync needs attention':'Sign-in required',e.message||'Cloud unavailable');return 'error'}}
-function pcSchedule(delay=1500){if(!pcSession||pcBusy)return;clearTimeout(pcTimer);pcTimer=setTimeout(()=>pcSync(false),delay)}
+function pcSchedule(delay=1500){if(PM_VERSION==='6.1.0'||!pcSession||pcBusy)return;clearTimeout(pcTimer);pcTimer=setTimeout(()=>pcSync(false),delay)}
 function pcInit(){
  try{const m=pcMeta();pcSetStatus(m?'Sign in to resume cloud sync':'Local only')}catch(e){pcSetStatus('Sync needs attention',e.message)}
  setInterval(()=>{if(pcSession&&pcIdle()&&!pcModalOpen())pcSchedule(10)},30000);
@@ -8933,19 +8949,8 @@ function pcInit(){
 function pcPauseForRestore(){try{const m=pcMeta();if(m&&!m.paused){localStorage.setItem(PM_CLOUD_KEY,JSON.stringify({...m,paused:true}));pcSetStatus('Sync paused · local restore');}}catch(e){pcSetStatus('Sync needs attention',e.message)}}
 function pcCounts(a,b){return '<div class="rtable"><table><thead><tr><th>Record type</th><th>Device</th><th>Cloud</th></tr></thead><tbody>'+BACKUP_STORES.map(st=>'<tr><td>'+esc(BACKUP_LABELS[st])+'</td><td>'+a[st].length+'</td><td>'+(b?b[st].length:'—')+'</td></tr>').join('')+'</tbody></table></div>'}
 function pcDownloadLink(id,payload,filename){const el=document.getElementById(id);el.href=backupObjectURL(payload);el.download=filename}
-async function openCloudCenter(){
- let m=null;try{m=pcMeta()}catch(e){return openModal('Cloud workspace','<p class="ws-warning">'+esc(e.message)+'</p><button class="btn btn-outline btn-full" onclick="exportFullBackup()">Download local JSON</button>')}
- if(!pcSession){
-  openModal('Cloud workspace',`<p class="ws-muted">Optional connected mode · secure cloud authentication and owner-only database. Your current offline data stays intact.</p><p class="ws-warning">Cloud mode requires your own Supabase project configured with the supplied SQL migration. Only connect on a trusted personal device. Local records remain readable on that device and are not encrypted by the cloud login.</p><form id="pc-login-form"><div class="fg"><label class="fl">Supabase project URL</label><input class="fc" id="pc-url" type="url" required value="${esc(m?.url||'')}" placeholder="https://your-project.supabase.co" autocomplete="off" ${m?'readonly':''}></div><div class="fg"><label class="fl">Public / publishable key</label><input class="fc" id="pc-key" required value="${esc(m?.key||'')}" autocomplete="off" ${m?'readonly':''}></div><div class="fg"><label class="fl">Account email</label><input class="fc" id="pc-email" type="email" required autocomplete="username"></div><div class="fg"><label class="fl">Password</label><input class="fc" id="pc-password" type="password" required autocomplete="current-password"></div><p class="ws-error" id="pc-error" role="alert"></p><button class="btn btn-primary btn-full" id="pc-login">Sign in securely</button></form>${m?'<button class="btn btn-outline btn-full" onclick="pcForgetReview()">Disconnect this device</button>':''}<button class="btn btn-ghost btn-full" onclick="exportFullBackup()">Download local JSON backup</button><p class="ws-muted">Passwords and session tokens are not stored by this app. Sign in again after closing or reloading the app.</p>`);
-  const form=document.getElementById('pc-login-form'),btn=document.getElementById('pc-login'),error=document.getElementById('pc-error');
-  form.onsubmit=async event=>{event.preventDefault();if(pcBusy||!form.reportValidity())return;btn.disabled=true;error.textContent='';try{const c=pcConfig(document.getElementById('pc-url').value,document.getElementById('pc-key').value),email=document.getElementById('pc-email').value.trim(),pass=document.getElementById('pc-password');const password=pass.value;pass.value='';await pcExclusive(()=>pcLogin(c,email,password));pcSetStatus('Signed in · review workspace');if(!pcMeta())await pcReview();else await openCloudCenter();}catch(e){error.textContent=e.message;pcSetStatus('Cloud login needs attention')}finally{btn.disabled=false}};
-  return;
- }
- openModal('Cloud workspace',`<div class="f3-panel"><h3>${esc(pcSession.email||'Owner account')}</h3><p id="pc-screen-status" role="status">${esc(pcStatusText)}</p><p class="ws-muted">${m?'Last synchronized cloud revision '+m.revision:'Not yet connected to this device'} · Owner access only</p></div><p class="ws-muted">Automatic sync while the app is open, unlocked and signed in. Offline changes are saved locally. Conflicts require a choice, not an automatic merge.</p>
- ${!m?'<button class="btn btn-primary btn-full" onclick="pcReview()">Connect / review database</button>':`<button class="btn btn-primary btn-full" onclick="pcSyncFromUI()">${m.paused?'Resume & check synchronization':'Sync now'}</button><button class="btn btn-outline btn-full" onclick="pcReview()">Review local & cloud versions</button><button class="btn btn-outline btn-full" onclick="pcPauseFromUI()">Pause automatic sync</button>`}
- <button class="btn btn-outline btn-full" onclick="pcHistory()">Cloud recovery checkpoints</button><button class="btn btn-outline btn-full" onclick="exportFullBackup()">Download local JSON backup</button><button class="btn btn-ghost btn-full" onclick="pcLogout()">Sign out of cloud</button><p class="ws-warning">Signing out stops cloud access; it does not erase or lock local device records. Cloud backups do not replace independent JSON exports.</p>`);
- pcPaint();
-}
+async function openCloudCenter(){if(!luIsOwner())return;openModal('Cloud synchronization paused','<p class="ws-warning">v6.1 uses the local database exclusively. Supabase connection and synchronization are disabled in this release. Existing cloud bindings and remote data are not removed.</p><button class="btn btn-primary btn-full" onclick="luOpenUsers()">Manage local users</button><button class="btn btn-outline btn-full" onclick="exportFullBackup()">Download full JSON backup</button>')}
+
 async function pcSyncFromUI(){try{const m=pcMeta();if(m?.paused){localStorage.setItem(PM_CLOUD_KEY,JSON.stringify({...m,paused:false}));}const result=await pcSync(true);if(result==='conflict'||result==='attach')return pcReview();openCloudCenter()}catch(e){toast(e.message)}}
 function pcPauseFromUI(){if(pcBusy)return toast('Wait for synchronization to finish');pcPauseForRestore();pcSetStatus('Sync paused');openCloudCenter()}
 async function pcLogout(){if(pcBusy)return toast('Wait for synchronization to finish');const s=pcSession;pcSession=null;clearTimeout(pcTimer);pcSetStatus('Signed out · local data retained');if(s)try{await pcFetch('/auth/v1/logout?scope=local',s,{},s.access)}catch(_){}openCloudCenter()}
@@ -8985,6 +8990,106 @@ async function pcHistory(){
 }
 async function pcCheckpoint(revision){try{const r=await pcExclusive(async()=>pcRead(revision,await pcSnapshot(await readBackupSnapshot(),true)));openModal('Download cloud checkpoint',`<p>Revision ${r.revision} · integrity verified.</p><a class="btn btn-primary btn-full" id="pc-checkpoint-download">Download full JSON</a><button class="btn btn-ghost btn-full" onclick="pcHistory()">Back</button>`);pcDownloadLink('pc-checkpoint-download',makeBackup(r.records),backupFilename('TMS_cloud_revision_'+revision))}catch(e){toast(e.message)}}
 async function pcForgetReview(){if(pcSession||pcBusy)return toast('Sign out first.');try{const records=await readBackupSnapshot(),hash=await pcHash(records);openModal('Disconnect device',`<p class="ws-warning">This only forgets the connection on this device. Remote workspace and local records remain. Before connecting another account, ensure you do not publish the previous owner’s data.</p><a id="pc-forget-copy" class="btn btn-outline btn-full">Download safety JSON</a><label class="f3-check"><input type="checkbox" id="pc-forget-confirm"> I saved my safety backup and understand local data remains here.</label><button id="pc-forget" class="btn btn-red btn-full">Forget connection</button>`);pcDownloadLink('pc-forget-copy',makeBackup(records),backupFilename('TMS_before_disconnect'));let downloaded=false;document.getElementById('pc-forget-copy').onclick=()=>downloaded=true;document.getElementById('pc-forget').onclick=async()=>{try{if(!downloaded||!document.getElementById('pc-forget-confirm').checked)throw Error('Save the safety copy first.');await pcExclusive(async()=>{if(await pcHash(await readBackupSnapshot())!==hash)throw Error('Local records changed; reopen review.');localStorage.removeItem(PM_CLOUD_KEY)});pcSetStatus('Local only');openCloudCenter()}catch(e){toast(e.message)}}}catch(e){toast(e.message)}}
+
+// v6.1 shared-device local access. This is an application-level control, not encryption.
+const LU_KEY='pm_local_users_v1',LU_FAIL='pm_local_login_fail_v1',LU_IDLE=10*60*1000;
+const LU_ROLES={owner:'Owner',manager:'Property Manager',accountant:'Accountant',viewer:'Read-only User'};
+const LU_ACCESS={manager:['contact','notice','maintenance','expense','request'],accountant:['rent','deposit','utility','expense','request'],viewer:[]};
+const LU_WRITES={contact:['tenants'],notice:['tenants'],maintenance:['maintenance'],expense:['expenses'],request:[],rent:['billing','payments'],deposit:['billing'],utility:['billing','payments']};
+let luSession=null,luLast=Date.now(),luBusy=false,luRenderSeq=0,luOwnerStarted=false,luStaffTab='',luQuery='',luMonth='';
+function luRegistry(){
+ const raw=localStorage.getItem(LU_KEY);if(raw===null)return null;
+ let r;try{r=JSON.parse(raw)}catch(_){throw Error('Local account configuration is damaged. Do not clear site data.')}
+ if(!r||r.version!==1||!Number.isSafeInteger(r.rev)||r.rev<1||!luVerifierValid(r.recovery)||!Array.isArray(r.users)||r.users.filter(u=>u.role==='owner'&&u.enabled).length!==1||new Set(r.users.map(u=>u.id)).size!==r.users.length||new Set(r.users.map(u=>u.username)).size!==r.users.length||r.users.some(u=>!/^[0-9a-f]{24}$/.test(u.id)||!u.name||!Object.hasOwn(LU_ROLES,u.role)||!/^[a-z0-9._-]{3,40}$/.test(u.username)||typeof u.enabled!=='boolean'||!luVerifierValid(u.verifier)))throw Error('Local account configuration is invalid. Do not clear site data.');
+ return r;
+}
+function luVerifierValid(v){return !!v&&/^[0-9a-f]{32}$/.test(v.salt)&&/^[0-9a-f]{64}$/.test(v.hash)&&v.iter===600000}
+function luEnabled(){try{return !!luRegistry()}catch(_){return true}}
+function luActor(){const r=luRegistry();if(!r)return {id:null,name:'Local owner (not signed in)',role:'owner',rev:0};if(!luSession||luSession.rev!==r.rev)throw Error('Sign in again to continue.');const u=r.users.find(x=>x.id===luSession.id&&x.enabled);if(!u)throw Error('Account disabled. Sign in again.');return {id:u.id,name:u.name,role:u.role,rev:r.rev}}
+function luIsOwner(){try{return luActor().role==='owner'}catch(_){return false}}
+function luRequireOwner(){const u=luActor();if(u.role!=='owner')throw Error('Owner access required.');return u}
+function luPermit(action){const u=luActor();if(u.role!=='owner'&&!LU_ACCESS[u.role]?.includes(action))throw Error('Your role cannot perform this operation.');return u}
+function luSameActor(u){const v=luActor();if(v.id!==u.id||v.rev!==u.rev||v.role!==u.role)throw Error('Account changed. Sign in again.');}
+function luStamp(row,u){return {...row,actorId:u.id,actorName:u.name,actorRole:u.role}}
+function luHex(bytes){return Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('')}
+function luRandom(n){return luHex(crypto.getRandomValues(new Uint8Array(n)))}
+async function luHash(password,salt){if(!globalThis.crypto?.subtle)throw Error('Local user accounts require the HTTPS app.');const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);const bytes=Uint8Array.from(salt.match(/../g),s=>parseInt(s,16));return luHex(new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytes,iterations:600000},key,256)))}
+async function luVerifier(p){if(typeof p!=='string'||p.length<12||p.length>128)throw Error('Use a password between 12 and 128 characters.');const salt=luRandom(16);return {salt,hash:await luHash(p,salt),iter:600000}}
+async function luMatch(p,v){if(!luVerifierValid(v)||typeof p!=='string'||p.length>128)return false;const got=await luHash(p,v.salt);let n=0;for(let i=0;i<64;i++)n|=got.charCodeAt(i)^v.hash.charCodeAt(i);return n===0}
+function luName(v){v=String(v||'').trim();if(v.length<2||v.length>80)throw Error('Enter a name (2–80 characters).');return v}
+function luUsername(v){v=String(v||'').trim().toLowerCase();if(!/^[a-z0-9._-]{3,40}$/.test(v))throw Error('Username: 3–40 letters, numbers, dots, hyphens or underscores.');return v}
+function luWriteRegistry(r,expected){if(localStorage.getItem(LU_KEY)!==expected)throw Error('Accounts changed in another tab. Reopen the form.');localStorage.setItem(LU_KEY,JSON.stringify(r));}
+function luFailed(){try{const f=JSON.parse(localStorage.getItem(LU_FAIL)||'{}');return {count:Number(f.count)||0,until:Number(f.until)||0}}catch(_){return {count:0,until:0}}}
+function luFail(){const f=luFailed(),count=f.until&&Date.now()>=f.until?1:f.count+1;localStorage.setItem(LU_FAIL,JSON.stringify({count,until:count>=5?Date.now()+60000:0}));}
+function luField(label,id,type='text',attrs=''){return '<div class="fg"><label class="fl" for="'+id+'">'+label+'</label><input class="fc" id="'+id+'" type="'+type+'" '+attrs+'></div>'}
+function luSelect(label,id,options){return '<div class="fg"><label class="fl" for="'+id+'">'+label+'</label><select class="fc" id="'+id+'">'+options.map(o=>'<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>').join('')+'</select></div>'}
+function luVal(id){return document.getElementById(id)?.value||''}
+function luPanel(){return document.getElementById('lu-screen')}
+function luToast(s){const e=document.getElementById('lu-status');if(e)e.textContent=s;else toast(s)}
+function luSetScreen(html){const p=luPanel();p.innerHTML=html;p.hidden=false;p.scrollTop=0;}
+function luCover(on){const p=luPanel();p.hidden=!on;if(!on)p.innerHTML='';for(const id of ['hdr','main','bnav','fab','bldg-bar','backup-bar','modal','cdialog','pin-lock']){const e=document.getElementById(id);if(e)e.inert=on;}document.body.classList.toggle('lu-covered',on)}
+function luBindForm(id,fn){const form=document.getElementById(id);form.onsubmit=async e=>{e.preventDefault();if(luBusy||!form.reportValidity())return;luBusy=true;const btn=form.querySelector('button[type=submit]');if(btn)btn.disabled=true;try{await fn()}catch(err){luToast(err.message||'Operation failed.')}finally{luBusy=false;if(btn)btn.disabled=false;}}}
+function luShell(title,html,staff=false){return '<div class="lu-wrap"><header class="lu-head"><div class="lu-mark">PM</div><div><strong>Property Manager</strong><small>Local workspace · v6.1</small></div>'+(staff?'<button class="btn btn-outline" onclick="luLock()">Sign out</button>':'')+'</header><h1>'+esc(title)+'</h1>'+html+'<p id="lu-status" role="status" aria-live="polite"></p></div>'}
+function luLoginScreen(message=''){
+ luSession=null;luCover(true);let r;try{r=luRegistry()}catch(e){luSetScreen(luShell('Account configuration unavailable','<p class="ws-warning">'+esc(e.message)+'</p>'));return}
+ if(!r){luCover(false);return}
+ luSetScreen(luShell('Sign in','<div class="lu-card"><p class="ws-muted">Shared-device access. All records stay in this browser.</p><form id="lu-login">'+luField('Username','lu-user','text','required maxlength="40" autocomplete="username" autocapitalize="none"')+luField('Password','lu-pass','password','required maxlength="128" autocomplete="current-password"')+'<button class="btn btn-primary btn-full" type="submit">Sign in</button></form><button class="btn btn-ghost btn-full" onclick="luRecoveryScreen()">Owner recovery</button></div><p class="ws-muted">This is an application-level lock, not database encryption. Use a trusted device and keep independent backups.</p>'));
+ luToast(message);luBindForm('lu-login',async()=>{const f=luFailed();if(f.until>Date.now())throw Error('Too many attempts. Try again in '+Math.ceil((f.until-Date.now())/1000)+' seconds.');const r=luRegistry(),name=luVal('lu-user').trim().toLowerCase(),pw=luVal('lu-pass'),u=r.users.find(x=>x.username===name&&x.enabled);document.getElementById('lu-pass').value='';
+ if(!await luMatch(pw,u?.verifier||r.users[0].verifier)||!u){luFail();throw Error('Incorrect username or password.');}if(luRegistry().rev!==r.rev)throw Error('Account configuration changed. Try again.');localStorage.removeItem(LU_FAIL);luSession={id:u.id,rev:r.rev};luLast=Date.now();await luEvent('sign in',u);await luEnter();});
+}
+async function luEvent(action,actor,details={}){if(!db)return;try{await new Promise((ok,no)=>{const tx=db.transaction('auditLog','readwrite');tx.oncomplete=ok;tx.onabort=()=>no(tx.error);tx.objectStore('auditLog').add(luStamp({ts:new Date().toISOString(),action,entity:'local access',entityId:actor.id,details},actor));})}catch(e){console.warn('Local access event could not be logged',e)}}
+async function luEnter(){const u=luActor();if(u.role==='owner'){luCover(false);document.getElementById('pin-lock').classList.add('hidden');if(!luOwnerStarted){luOwnerStarted=true;await luBootOwner()}else refresh();luOwnerLabel();}else{luStaffTab=u.role==='accountant'?'billing':'people';luQuery='';luMonth=localDate().slice(0,7);await luStaffRender();}}
+function luLock(force=false){if(!luEnabled())return pmLockNowLegacy();if(!force&&(mutationBusy||fullRestoreRunning||luBusy||luTxCount>0))return toast('Finish the current operation before switching users.');let a;try{a=luActor()}catch(_){}if(a?.id)luEvent('sign out',a);luSession=null;luRenderSeq++;if(typeof document!=='undefined'&&luPanel()){try{closeConfirm();closeModal();document.getElementById('mbody').innerHTML=''}catch(_){}luLoginScreen();}}
+function luOwnerLabel(){const e=document.getElementById('lu-account-btn');if(!e)return;try{const a=luActor();e.textContent='👤';e.setAttribute('aria-label',a.id?'Local users · '+a.name:'Local users');e.title='Local user accounts'}catch(_){e.textContent='Users'}}
+function luInit(){if(luEnabled())luLoginScreen();else luOwnerLabel();window.addEventListener('storage',e=>{if(e.key===LU_KEY||e.key===null){if(luEnabled())luLock(true);else location.reload()}});for(const ev of ['pointerdown','keydown','touchstart'])document.addEventListener(ev,()=>{if(luSession)luLast=Date.now()},{passive:true,capture:true});setInterval(()=>{if(luSession&&Date.now()-luLast>=LU_IDLE&&!mutationBusy&&!fullRestoreRunning&&!luBusy&&!luTxCount)luLock()},15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&luSession&&Date.now()-luLast>=LU_IDLE&&!mutationBusy&&!luBusy&&!luTxCount&&!fullRestoreRunning)luLock()});}
+function luOpenUsers(){try{const a=luRequireOwner();if(!luEnabled())return luSetup();const r=luRegistry();openModal('Local user management','<p class="ws-muted">Accounts are saved only in this browser. All users share its property records. Cloud database is paused.</p><div class="lu-list">'+r.users.map(u=>'<div class="lu-row"><div><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+LU_ROLES[u.role]+' · '+(u.enabled?'Active':'Disabled')+'</small></div>'+(u.role==='owner'?`<button class="btn btn-outline btn-sm" onclick="luEditUser('${u.id}')">Password</button>`:`<button class="btn btn-outline btn-sm" onclick="luEditUser('${u.id}')">Manage</button>`)+'</div>').join('')+'</div><button class="btn btn-primary btn-full" onclick="luEditUser()">Add user</button><button class="btn btn-outline btn-full" onclick="luOwnerQueue()">Staff requests</button><button class="btn btn-outline btn-full" onclick="viewAuditLog()">Activity history</button><button class="btn btn-outline btn-full" onclick="luRotateRecovery()">Replace owner recovery code</button><button class="btn btn-ghost btn-full" onclick="luLock()">Switch user / sign out</button><p class="ws-muted">Account credentials are excluded from business JSON backups. Keep your recovery code separately.</p>')}catch(e){toast(e.message)}}
+function luSetup(){if(luEnabled())return;const pin=localStorage.getItem('tms_pin');openModal('Enable local user accounts','<p class="ws-warning">Optional. Create the owner account first and save your recovery code. Local user roles restrict normal app access, not direct browser storage access. Existing tenant records will not change.</p><form id="lu-setup">'+luField('Owner name','lu-name','text','required maxlength="80"')+luField('Username','lu-user','text','required maxlength="40" autocomplete="username" value="owner"')+luField('New password (12+ characters)','lu-pass','password','required minlength="12" maxlength="128" autocomplete="new-password"')+luField('Confirm password','lu-repeat','password','required maxlength="128" autocomplete="new-password"')+(pin?luField('Existing app PIN','lu-pin','password','required inputmode="numeric" maxlength="4"'):'')+'<p id="lu-status" role="status"></p><button class="btn btn-primary btn-full" type="submit">Create owner account</button></form>');luBindForm('lu-setup',async()=>{if(luEnabled())throw Error('Accounts already configured.');if(pin&&luVal('lu-pin')!==pin)throw Error('Existing PIN is incorrect.');const name=luName(luVal('lu-name')),username=luUsername(luVal('lu-user')),p=luVal('lu-pass');if(p!==luVal('lu-repeat'))throw Error('Passwords must match.');const verifier=await luVerifier(p),code=luRandom(24),recovery=await luVerifier(code),u={id:luRandom(12),name,username,role:'owner',enabled:true,verifier};luWriteRegistry({version:1,rev:1,users:[u],recovery},null);luSession={id:u.id,rev:1};luLast=Date.now();await luEvent('enable local accounts',u);luOwnerLabel();luShowRecovery(code);});}
+function luShowRecovery(code){openModal('Save owner recovery code','<p class="ws-warning">Write this code down or save it in your password manager. It is shown only now. Without your owner password or recovery code, the app has no account recovery service.</p><div class="lu-code">'+esc(code)+'</div><button class="btn btn-outline btn-full" id="lu-copy-code">Copy recovery code</button><button class="btn btn-primary btn-full" onclick="luOpenUsers()">I have saved it</button>');document.getElementById('lu-copy-code').onclick=async()=>{try{await navigator.clipboard.writeText(code);toast('Copied')}catch(_){toast('Copy the displayed code manually.')}}}
+function luEditUser(id=null){try{const a=luRequireOwner(),raw=localStorage.getItem(LU_KEY),r=luRegistry(),u=r.users.find(x=>x.id===id);if(id&&!u)throw Error('User not found.');const owner=u?.role==='owner';openModal(u?'Manage '+u.name:'Add local user','<form id="lu-edit">'+(owner?'<p>Change your owner password. Your recovery code remains valid.</p>':luField('Display name','lu-name','text','required maxlength="80" value="'+esc(u?.name||'')+'"')+luField('Username','lu-user','text','required maxlength="40" value="'+esc(u?.username||'')+'"')+luSelect('Role','lu-role',[['manager','Property Manager'],['accountant','Accountant'],['viewer','Read-only User']])+'<label class="f3-check"><input type="checkbox" id="lu-enabled" '+(!u||u.enabled?'checked':'')+'> Account enabled</label>')+luField(u?'New password (leave blank to retain)':'Password (12+ characters)','lu-pass','password',(u?'':'required ')+'maxlength="128" autocomplete="new-password"')+luField('Your owner password','lu-owner-pass','password','required maxlength="128" autocomplete="current-password"')+'<p id="lu-status" role="status"></p><button class="btn btn-primary btn-full" type="submit">Save user</button></form>');if(u&&!owner)document.getElementById('lu-role').value=u.role;luBindForm('lu-edit',async()=>{luSameActor(a);if(!await luMatch(luVal('lu-owner-pass'),r.users.find(x=>x.id===a.id).verifier))throw Error('Owner password is incorrect.');const pass=luVal('lu-pass'),verifier=pass?await luVerifier(pass):u?.verifier;if(!verifier)throw Error('Password required.');const n=owner?{...u,verifier}:{id:u?.id||luRandom(12),name:luName(luVal('lu-name')),username:luUsername(luVal('lu-user')),role:luVal('lu-role'),enabled:document.getElementById('lu-enabled').checked,verifier};if(!owner&&!['manager','accountant','viewer'].includes(n.role))throw Error('Invalid staff role.');if(r.users.some(x=>x.id!==n.id&&x.username===n.username))throw Error('Username already exists.');if(!u&&r.users.length>=50)throw Error('Maximum 50 local users.');const next={...r,rev:r.rev+1,users:u?r.users.map(x=>x.id===n.id?n:x):[...r.users,n]};luWriteRegistry(next,raw);luSession.rev=next.rev;await luEvent(u?'update user':'create user',a,{userId:n.id,name:n.name,role:n.role,enabled:n.enabled});luOpenUsers();});}catch(e){toast(e.message)}}
+function luRotateRecovery(){const a=luRequireOwner(),raw=localStorage.getItem(LU_KEY),r=luRegistry();openModal('Replace recovery code','<form id="lu-rekey">'+luField('Owner password','lu-pass','password','required maxlength="128"')+'<p id="lu-status" role="status"></p><button class="btn btn-primary btn-full" type="submit">Generate new code</button></form>');luBindForm('lu-rekey',async()=>{if(!await luMatch(luVal('lu-pass'),r.users.find(u=>u.id===a.id).verifier))throw Error('Incorrect password.');const code=luRandom(24),recovery=await luVerifier(code);luWriteRegistry({...r,rev:r.rev+1,recovery},raw);luSession.rev=r.rev+1;await luEvent('rotate recovery code',a);luShowRecovery(code)});}
+function luRecoveryScreen(){luSetScreen(luShell('Owner recovery','<div class="lu-card"><form id="lu-recover">'+luField('Saved recovery code','lu-code','password','required maxlength="128"')+luField('New owner password','lu-pass','password','required minlength="12" maxlength="128"')+luField('Confirm password','lu-repeat','password','required maxlength="128"')+'<button class="btn btn-primary btn-full" type="submit">Reset owner password</button></form><button class="btn btn-ghost btn-full" onclick="luLoginScreen()">Back to sign in</button></div>'));luBindForm('lu-recover',async()=>{const f=luFailed();if(f.until>Date.now())throw Error('Too many attempts. Wait one minute.');const raw=localStorage.getItem(LU_KEY),r=luRegistry();if(!await luMatch(luVal('lu-code').trim().toLowerCase(),r.recovery)){luFail();throw Error('Recovery code is incorrect.')}const p=luVal('lu-pass');if(p!==luVal('lu-repeat'))throw Error('Passwords must match.');const verifier=await luVerifier(p),code=luRandom(24),recovery=await luVerifier(code),old=r.users.find(u=>u.role==='owner'),u={...old,verifier};luWriteRegistry({...r,rev:r.rev+1,recovery,users:r.users.map(x=>x.id===u.id?u:x)},raw);localStorage.removeItem(LU_FAIL);luSession={id:u.id,rev:r.rev+1};luLast=Date.now();await luEvent('owner recovery',u);await luEnter();luShowRecovery(code);});}
+let luTxCount=0;
+function luStaffTabs(role){return role==='accountant'?[['billing','Billing'],['expenses','Expenses'],['requests','Requests']]:role==='manager'?[['people','Tenants'],['maintenance','Maintenance'],['expenses','Expenses'],['requests','Requests']]:[['people','Occupancy']]}
+function luStaffTabSet(t){const a=luActor();if(!luStaffTabs(a.role).some(x=>x[0]===t))return;luStaffTab=t;luQuery='';luStaffRender()}
+function luRow(title,sub,buttons=''){return '<div class="lu-row"><div><strong>'+esc(title)+'</strong><small>'+esc(sub)+'</small></div>'+buttons+'</div>'}
+function luBtn(label,action,id){return `<button type="button" class="btn btn-outline btn-sm" onclick="luAction('${action}',${Number(id||0)})">${esc(label)}</button>`}
+function luFind(s){return !luQuery||String(s).toLowerCase().includes(luQuery.toLowerCase())}
+async function luStaffRender(){
+ const seq=++luRenderSeq;let a;try{a=luActor()}catch(e){return luLoginScreen(e.message)}if(a.role==='owner')return;
+ luCover(true);
+ const tabs=luStaffTabs(a.role),t=luStaffTab= tabs.some(x=>x[0]===luStaffTab)?luStaffTab:tabs[0][0];
+ luSetScreen(luShell(a.name,'<p class="ws-muted">'+LU_ROLES[a.role]+' · Local database</p><nav class="lu-tabs">'+tabs.map(([k,label])=>`<button class="btn ${k===t?'btn-primary':'btn-outline'}" onclick="luStaffTabSet('${k}')">${label}</button>`).join('')+'</nav><div class="lu-tools">'+luField('Search','lu-search','search','placeholder="Search name or flat" value="'+esc(luQuery)+'"')+(t==='billing'||t==='expenses'?luField('Collection / expense month','lu-month','month','value="'+esc(luMonth)+'"'):'')+'</div><div id="lu-results"><p>Loading…</p></div><button class="btn btn-ghost btn-full" onclick="luStaffPassword()">Change my password</button>',true));
+ const search=document.getElementById('lu-search');search.oninput=()=>{luQuery=search.value;luStaffRows(seq,a,t).catch(e=>luToast(e.message))};const month=document.getElementById('lu-month');if(month)month.onchange=()=>{luMonth=month.value;luStaffRows(seq,a,t).catch(e=>luToast(e.message))};await luStaffRows(seq,a,t);
+}
+async function luStaffRows(seq,a,t){
+ const [flats,tenants]=await Promise.all([ga('flats'),ga('tenants')]);const flat=id=>wsFlat(flats.find(f=>f.id===id));let h='';
+ if(t==='people'){const manager=a.role==='manager';h=flats.filter(f=>luFind(wsFlat(f)+(manager?' '+tenants.filter(x=>x.flatId===f.id&&!x.movedOut).map(x=>x.name).join(' '):''))).map(f=>{const ts=tenants.filter(x=>x.flatId===f.id&&!x.movedOut),tenant=ts.length===1?ts[0]:null;return luRow(wsFlat(f),ts.length>1?'Conflicting occupancy · owner review':tenant?(manager?tenant.name+' · '+(noticeInfo(tenant)?noticeInfo(tenant).label+' · '+noticeInfo(tenant).end:'Active'):'Occupied'):(f.status||'Vacant'),manager&&tenant?'<div class="lu-actions">'+luBtn('Contact','contact',tenant.id)+luBtn('Notice','notice',tenant.id)+luBtn('Request','request',tenant.id)+'</div>':manager?luBtn('Request','request',0):'')}).join('');if(manager)h='<p class="ws-muted">Contact and notice edits are allowed. New tenancy, agreement, booking, move-out and building changes are submitted for owner review.</p>'+h;}
+ if(t==='billing'){const all=(await ga('billing')).filter(b=>invoiceCollectionMonth(b)===luMonth),bills=all.filter(b=>luFind(flat(b.flatId)+' '+invoiceTenantName(b,tenants)));const sum=fn=>wsMoney(money(all.reduce((n,b)=>n+fn(b),0)));h='<div class="lu-kpis"><div>Rent received<strong>'+sum(b=>money(b.rentPaid))+'</strong></div><div>Rent adjusted from deposit<strong>'+sum(b=>money(b.rentDepositApplied))+'</strong></div><div>Utilities received<strong>'+sum(b=>utilityCash(b,'water')+utilityCash(b,'elec'))+'</strong></div><div>Outstanding<strong>'+sum(b=>rentBalance(b)+utilityBalance(b,'water')+utilityBalance(b,'elec'))+'</strong></div></div>'+bills.map(b=>{const own=billOwner(b,tenants);return luRow(flat(b.flatId)+' · '+invoiceTenantName(b,tenants),'Rent period '+wsPeriod(invoiceRentalMonth(b))+' · Rent due '+wsMoney(rentBalance(b))+' · Water '+wsMoney(utilityBalance(b,'water'))+' · Electricity '+wsMoney(utilityBalance(b,'elec')),own?'<div class="lu-actions">'+(rentBalance(b)>0?luBtn('Rent','rent',b.id)+luBtn('Deposit','deposit',b.id):'')+(utilityBalance(b,'water')+utilityBalance(b,'elec')>0?luBtn('Utilities','utility',b.id):'')+'</div>':'<small>Owner review required</small>')}).join('');}
+ if(t==='maintenance'){const rows=await ga('maintenance');h=luBtn('Log request','maintenance',0)+rows.filter(m=>luFind(flat(m.flatId)+' '+m.description)).map(m=>luRow(flat(m.flatId)+' · '+m.category,m.description+' · '+m.status,luBtn('Update','maintenance',m.id))).join('')}
+ if(t==='expenses'){const rows=(await ga('expenses')).filter(e=>e.month===luMonth&&luFind(e.building+' '+e.category+' '+e.vendor));h=luBtn('Add expense','expense',0)+rows.map(e=>luRow(e.building+' · '+e.category,wsMoney(e.amount)+' · '+(e.paidDate||'Unpaid'))).join('')}
+ if(t==='requests'){const rows=await ga('auditLog'),resolved=new Set(rows.filter(x=>x.action==='staff request closed').map(x=>x.entityId));h=luBtn('New owner request','request',0)+rows.filter(x=>x.action==='staff request'&&x.actorId===a.id&&luFind(x.details?.note)).slice().reverse().map(x=>luRow(x.details?.kind||'Request',String(x.details?.note||'')+' · '+(resolved.has(x.id)?'Reviewed':'Pending owner review'))).join('')}
+ if(seq!==luRenderSeq)return;try{luSameActor(a)}catch(_){return}const dest=document.getElementById('lu-results');if(dest)dest.innerHTML=h||'<p class="ws-muted">No matching records.</p>';
+}
+function luStaffForm(title,fields,submit){const a=luActor();luSetScreen(luShell(title,'<p class="ws-muted">'+esc(a.name)+' · '+LU_ROLES[a.role]+'</p><div class="lu-card"><form id="lu-task">'+fields+'<button class="btn btn-primary btn-full" type="submit">Save</button></form><button class="btn btn-ghost btn-full" onclick="luStaffRender()">Back</button></div>',true));luBindForm('lu-task',async()=>{luSameActor(a);await submit();await luStaffRender();luToast('Saved locally.');})}
+function luStaffPassword(){const a=luActor(),raw=localStorage.getItem(LU_KEY),r=luRegistry(),u=r.users.find(x=>x.id===a.id);luStaffForm('Change password',luField('Current password','lu-old','password','required maxlength="128"')+luField('New password','lu-pass','password','required minlength="12" maxlength="128"')+luField('Confirm password','lu-repeat','password','required maxlength="128"'),async()=>{if(!await luMatch(luVal('lu-old'),u.verifier))throw Error('Current password is incorrect.');const p=luVal('lu-pass');if(p!==luVal('lu-repeat'))throw Error('Passwords must match.');const verifier=await luVerifier(p);luWriteRegistry({...r,rev:r.rev+1,users:r.users.map(x=>x.id===u.id?{...x,verifier}:x)},raw);luSession.rev=r.rev+1;await luEvent('change password',a)})}
+async function luAction(action,id){
+ try{const actor=luPermit(action),t=action==='contact'||action==='notice'?await g('tenants',id):null;
+ if(t?.movedOut||(['contact','notice'].includes(action)&&!t))throw Error('Active tenant not found.');
+ if(action==='contact')return luStaffForm('Contact · '+t.name,luField('Phone','lu-phone','tel','maxlength="50" value="'+esc(t.phone||'')+'"')+luField('Email','lu-email','email','maxlength="120" value="'+esc(t.email||'')+'"')+luField('Remarks','lu-remarks','text','maxlength="400" value="'+esc(t.remarks||'')+'"'),()=>atomic(['tenants','auditLog'],async x=>{const fresh=await x.get('tenants',id);if(!fresh||fresh.movedOut||JSON.stringify(fresh)!==JSON.stringify(t))throw Error('Tenant changed. Reopen contact.');const n={...fresh,phone:luVal('lu-phone').trim(),email:luVal('lu-email').trim(),remarks:luVal('lu-remarks').trim(),updatedAt:new Date().toISOString()};await x.put('tenants',n);await x.add('auditLog',{ts:n.updatedAt,action:'edit contact',entity:'tenant',entityId:id,details:{before:{phone:fresh.phone,email:fresh.email,remarks:fresh.remarks},after:{phone:n.phone,email:n.email,remarks:n.remarks}}})},'contact'));
+ if(action==='notice'){luStaffForm('Notice · '+t.name,luField('Notice received date (clear to withdraw)','lu-date','date','max="'+localDate()+'" value="'+esc(t.noticeGivenDate||localDate())+'"')+luSelect('Notice period','lu-period',[30,60,90].map(n=>[n+' days',n+' days'])),()=>saveNotice(id,luVal('lu-date'),luVal('lu-period'),JSON.stringify(t)));document.getElementById('lu-period').value=t.noticePeriod||'60 days';return;}
+ if(action==='rent'||action==='deposit'||action==='utility'){
+ const [b,ts,bs]=await Promise.all([g('billing',id),ga('tenants'),ga('billing')]);if(!b||!billOwner(b,ts))throw Error('Invoice tenancy requires owner review.');
+ if(action==='deposit'){const {t,p,max}=depositInvoiceContext(b,ts,bs);if(max<=0)throw Error('No available deposit or outstanding rent.');return luStaffForm('Adjust rent from deposit','<p>Available deposit '+wsMoney(p.remaining)+' · Rent outstanding '+wsMoney(rentBalance(b))+'</p>'+luField('Amount','lu-amt','number','required min="0.01" step="0.01" max="'+max+'" value="'+max+'"')+luField('Reason','lu-reason','text','required maxlength="300"')+'<label class="f3-check"><input id="lu-agree" required type="checkbox"> Tenant agreed to deduction</label>',()=>applyRentDeposit(id,{amount:luVal('lu-amt'),reason:luVal('lu-reason'),confirmed:document.getElementById('lu-agree').checked},JSON.stringify([b,t,p.credits])));}
+ const accts=String(await getSetting('accounts','Cash')).split(',').map(x=>x.trim()).filter(Boolean);const options=accts.map(x=>[x,x]);const amounts=action==='rent'?'<p>Rent outstanding '+wsMoney(rentBalance(b))+'</p>'+luField('Amount','lu-amt','number','required min="0.01" step="0.01" max="'+rentBalance(b)+'" value="'+rentBalance(b)+'"'):luSelect('Utility to settle','lu-kind',['water','elec'].filter(k=>utilityBalance(b,k)>0).map(k=>[k,(k==='water'?'Water':'Electricity')+' · '+wsMoney(utilityBalance(b,k))]));return luStaffForm((action==='rent'?'Record rent':'Settle utility')+' · '+(b.tenantName||'Invoice #'+id),amounts+luSelect('Account','lu-account',options)+luField('Payment date','lu-date','date','required max="'+localDate()+'" value="'+localDate()+'"')+luField('Reference','lu-ref','text','maxlength="180"'),async()=>{if(action==='rent')await recordRentPayment(id,Number(luVal('lu-amt')),luVal('lu-account'),luVal('lu-date'),luVal('lu-ref'));else await luUtility(id,luVal('lu-kind'),luVal('lu-account'),luVal('lu-date'),luVal('lu-ref'),JSON.stringify(b))});
+ }
+ if(action==='maintenance'){const m=id?await g('maintenance',id):null,flats=await ga('flats');if(id&&!m)throw Error('Request missing.');luStaffForm('Maintenance',luSelect('Flat','lu-flat',[['','Common area'],...flats.map(f=>[f.id,wsFlat(f)])])+luField('Category','lu-cat','text','required maxlength="60" value="'+esc(m?.category||'Repair')+'"')+luField('Description','lu-desc','text','required maxlength="400" value="'+esc(m?.description||'')+'"')+luSelect('Priority','lu-pri',['Low','Medium','High','Urgent'].map(x=>[x,x]))+luSelect('Status','lu-state',['Open','In Progress','Resolved','Closed'].map(x=>[x,x])),()=>atomic(['maintenance','auditLog'],async x=>{const old=id?await x.get('maintenance',id):null;if(id&&JSON.stringify(old)!==JSON.stringify(m))throw Error('Maintenance changed. Reopen.');const fl=Number(luVal('lu-flat'))||null;if(fl&&!flats.some(f=>f.id===fl))throw Error('Invalid flat.');const now=new Date().toISOString(),n={...(old||{}),flatId:fl,category:luVal('lu-cat').trim(),description:luVal('lu-desc').trim(),priority:luVal('lu-pri'),status:luVal('lu-state'),reportedDate:old?.reportedDate||localDate(),createdAt:old?.createdAt||now,updatedAt:now};if(!n.category||!n.description)throw Error('Category and description required.');const key=id?await x.put('maintenance',n):await x.add('maintenance',n);await x.add('auditLog',{ts:now,action:id?'edit':'create',entity:'maintenance',entityId:key,details:{note:n.description}})},'maintenance'));if(m){document.getElementById('lu-flat').value=m.flatId||'';document.getElementById('lu-pri').value=m.priority||'Medium';document.getElementById('lu-state').value=m.status||'Open'}return;}
+ if(action==='expense'){const flats=await ga('flats'),blocks=[...new Set(flats.map(f=>f.block).filter(Boolean))];if(!blocks.length)throw Error('Owner must add a building first.');const accounts=String(await getSetting('accounts','Cash')).split(',').map(x=>x.trim()).filter(Boolean);return luStaffForm('Record expense',luSelect('Building','lu-building',blocks.map(x=>[x,x]))+luField('Expense month','lu-em','month','required value="'+esc(luMonth||localDate().slice(0,7))+'"')+luField('Category','lu-cat','text','required maxlength="80"')+luField('Amount','lu-amt','number','required min="0.01" step="0.01"')+luField('Paid date (blank if unpaid)','lu-date','date','max="'+localDate()+'"')+luSelect('Account','lu-account',[['','Not paid'],...accounts.map(x=>[x,x])])+luField('Vendor','lu-vendor','text','maxlength="100"')+luField('Notes','lu-note','text','maxlength="300"'),()=>atomic(['expenses','auditLog'],async x=>{const amount=money(luVal('lu-amt')),month=luVal('lu-em'),paidDate=luVal('lu-date'),account=luVal('lu-account'),category=luVal('lu-cat').trim(),building=luVal('lu-building');if(!positive(luVal('lu-amt'))||amount<=0||!validMonth(month)||!category||!blocks.includes(building)||paidDate&&(!validDate(paidDate)||paidDate>localDate()||!account)||!paidDate&&account)throw Error('Check amount, month and actual payment date/account.');const n={building,month,category,amount,paidDate,account,vendor:luVal('lu-vendor').trim(),notes:luVal('lu-note').trim(),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()},key=await x.add('expenses',n);await x.add('auditLog',{ts:n.createdAt,action:'create',entity:'expense',entityId:key,details:{after:n}})},'expense'));}
+ if(action==='request'){const tenant=id?await g('tenants',id):null;return luStaffForm('Send request to owner',luSelect('Request type','lu-kind',['New tenant / building','Booking','Agreement renewal','Move-out / refund','Invoice / payment correction','Other'].map(s=>[s,s]))+luField('Details','lu-note','text','required maxlength="500" value="'+esc(tenant?tenant.name+' · ':'')+'"'),()=>atomic(['auditLog'],async x=>{const note=luVal('lu-note').trim();if(!note)throw Error('Details required.');await x.add('auditLog',{ts:new Date().toISOString(),action:'staff request',entity:'local request',entityId:id||null,details:{kind:luVal('lu-kind'),note}})},'request'))}
+ }catch(e){luToast(e.message)}
+}
+async function luUtility(id,kind,account,date,reference,expected){if(!['water','elec'].includes(kind)||!account.trim()||!validDate(date)||date>localDate())throw Error('Valid utility, account and payment date required.');const day=await getSetting('rentDueDay','1');return atomic(['billing','payments','tenants','auditLog'],async a=>{const b=await a.get('billing',id);if(!b||JSON.stringify(b)!==expected||!billOwner(b,await a.all('tenants')))throw Error('Invoice changed or tenancy needs review.');const amount=utilityBalance(b,kind);if(amount<=0)throw Error('Already settled.');await a.put('billing',normalizeBill({...b,[kind+'CashPaid']:money(utilityCash(b,kind)+amount),[kind+'Status']:'Paid'},day));await a.add('payments',{billId:id,flatId:b.flatId,tenantId:b.tenantId,month:b.month,kind,amount,account,date,reference,createdAt:new Date().toISOString()});await a.add('auditLog',{ts:new Date().toISOString(),action:'payment',entity:'billing',entityId:id,details:{type:kind,amount,account,date,reference}})},'utility')}
+async function luOwnerQueue(){try{luRequireOwner();const rows=await ga('auditLog'),closed=new Set(rows.filter(x=>x.action==='staff request closed').map(x=>x.entityId)),pending=rows.filter(x=>x.action==='staff request'&&!closed.has(x.id));openModal('Staff requests','<p class="ws-muted">Requests are notes only; they never post rent, refunds or journals. Complete the relevant owner workflow separately and mark the request reviewed.</p>'+pending.map(x=>luRow(x.details?.kind||'Request',(x.actorName||'User')+' · '+(x.details?.note||''),`<button class="btn btn-outline" onclick="luCloseRequest(${Number(x.id)})">Mark reviewed</button>`)).join('')+(pending.length?'':'<p>No pending requests.</p>'))}catch(e){toast(e.message)}}
+function luCloseRequest(id){showConfirm('Mark request reviewed?','This does not change any financial or tenant records.',async()=>{luRequireOwner();await atomic(['auditLog'],async a=>{const rows=await a.all('auditLog');if(!rows.some(x=>x.id===id&&x.action==='staff request')||rows.some(x=>x.action==='staff request closed'&&x.entityId===id))throw Error('Request already reviewed or missing.');await a.add('auditLog',{ts:new Date().toISOString(),action:'staff request closed',entity:'local request',entityId:id,details:{note:'Reviewed by owner; no automatic posting.'}})});luOwnerQueue()},'Mark reviewed','✓')}
 
 window.addEventListener('unhandledrejection',e=>{console.error(e.reason);toast('⚠️ Operation failed. No success was confirmed.');});
 init().catch(e=>{console.error(e);toast('⚠️ Could not open database. Check browser storage.');});
